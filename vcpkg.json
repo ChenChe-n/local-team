@@ -12,7 +12,7 @@
     {
       "name": "ffmpeg",
       "features": [
-        "zlib"
+        "all-nonfree"
       ]
     },
     "openssl",

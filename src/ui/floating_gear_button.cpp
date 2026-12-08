@@ -30,6 +30,12 @@ void FloatingGearButton::paintEvent(QPaintEvent*)
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
     painter.drawEllipse(rect().adjusted(0, 0, -1, -1));
+    if (hasFocus()) {
+        const QColor focus_color = fill.lightness() > 150 ? QColor(QStringLiteral("#202020")) : QColor(Qt::white);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(focus_color, 2));
+        painter.drawEllipse(rect().adjusted(3, 3, -4, -4));
+    }
     constexpr int icon_extent = 24;
     const QRect target((width() - icon_extent) / 2, (height() - icon_extent) / 2,
         icon_extent, icon_extent);

@@ -28,7 +28,7 @@ public:
     AppearanceSettingsPage(settings::PreferencesService& preferences,
         BackgroundCanvas& background_canvas, FloatingGearButton& settings_button,
         QWidget& root, QFrame& settings_panel,
-        std::function<void(const QColor&, const QColor&)> theme_changed,
+        std::function<void(const QColor&, const QColor&, const QColor&, const QColor&, const QColor&, const QColor&)> theme_changed,
         QObject* parent = nullptr);
 
     [[nodiscard]] QWidget* create_theme_page(QWidget* parent);
@@ -42,6 +42,10 @@ private:
         QColor surface;
         QColor accent;
         QColor text;
+        QColor secondary_text;
+        QColor divider;
+        QColor hover;
+        QColor selected;
         int transparency{};
     };
 
@@ -62,16 +66,17 @@ private:
     FloatingGearButton& settings_button_;
     QWidget& root_;
     QFrame& settings_panel_;
-    std::function<void(const QColor&, const QColor&)> theme_changed_;
+    std::function<void(const QColor&, const QColor&, const QColor&, const QColor&, const QColor&, const QColor&)> theme_changed_;
     std::array<ThemePalette, 4> themes_;
     std::size_t current_theme_{};
     QLabel* background_status_{};
+    QLabel* contrast_status_{};
     QPushButton* choose_image_button_{};
     QPushButton* clear_image_button_{};
     fluent::basicinput::Slider* opacity_slider_{};
     QLabel* opacity_value_{};
     std::array<QPushButton*, 4> preset_buttons_{};
-    std::array<QPushButton*, 4> color_buttons_{};
+    std::array<QPushButton*, 8> color_buttons_{};
 };
 
 } // namespace local_team::ui

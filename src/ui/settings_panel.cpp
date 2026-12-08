@@ -18,7 +18,6 @@
 
 #include <array>
 #include <cstddef>
-#include <array>
 
 namespace local_team::ui {
 namespace {
@@ -56,20 +55,16 @@ namespace {
 }
 
 
-void apply_category_style(QPushButton* button, const QColor& text, const QColor& accent)
+void apply_category_style(QPushButton* button, const QColor& text, const QColor& accent,
+    const QColor& hover, const QColor& selected, const QColor& divider)
 {
-    QColor hover = text;
-    hover.setAlpha(16);
-    QColor selected = accent;
-    selected.setAlpha(34);
     button->setStyleSheet(QStringLiteral(R"(
-        QPushButton { background: transparent; color: %1; border: none;
+        QPushButton { background: transparent; color: %1; border: 1px solid transparent;
             border-radius: 6px; text-align: left; padding: 0 12px; }
         QPushButton:hover { background-color: %2; }
-        QPushButton:checked { background-color: %3; color: %1; }
-        QPushButton:focus { outline: none; }
-    )").arg(text.name(), QStringLiteral("rgba(%1,%2,%3,%4)").arg(hover.red()).arg(hover.green()).arg(hover.blue()).arg(hover.alpha()),
-        QStringLiteral("rgba(%1,%2,%3,%4)").arg(selected.red()).arg(selected.green()).arg(selected.blue()).arg(selected.alpha())));
+        QPushButton:checked { background-color: %3; color: %1; border-color: %5; }
+        QPushButton:focus { border: 2px solid %4; }
+)").arg(text.name(), hover.name(), selected.name(), accent.name(), divider.name()));
 }
 
 } // namespace
@@ -79,12 +74,13 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     QWidget* root, QString cache_path, QString version, QWidget* parent)
     : QFrame(parent)
 {
+    root_widget_ = root;
     setObjectName(QStringLiteral("settingsPanel"));
     setAttribute(Qt::WA_StyledBackground);
 
     auto* panel_layout = new QVBoxLayout(this);
-    panel_layout->setContentsMargins(22, 20, 20, 18);
-    panel_layout->setSpacing(16);
+    panel_layout->setContentsMargins(24, 22, 22, 20);
+    panel_layout->setSpacing(18);
     auto* heading_row = new QHBoxLayout;
     auto* heading = new QLabel(QStringLiteral("设置"), this);
     heading->setObjectName(QStringLiteral("settingsHeading"));
@@ -103,7 +99,7 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     body->setSpacing(14);
     constexpr std::array categories{"常规", "外观", "视频", "音频", "网络", "好友", "存储", "关于"};
     auto* navigation = new QWidget(this);
-    navigation->setFixedWidth(92);
+    navigation->setFixedWidth(104);
     auto* navigation_scroll = new QScrollArea(this);
     navigation_scroll->setObjectName(QStringLiteral("settingsNavigation"));
     navigation_scroll->setWidgetResizable(true);
@@ -117,20 +113,18 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     auto* category_group = new QButtonGroup(this);
     category_group->setExclusive(true);
     auto* settings_pages = new QStackedWidget(this);
-    std::array<QPushButton*, 8> category_buttons{};
-    QColor theme_text(QStringLiteral("#242424"));
-    QColor theme_accent(QStringLiteral("#005fb8"));
-    const auto update_category_styles = [&] {
-        for (auto* category_button : category_buttons) {
-            if (category_button != nullptr) apply_category_style(category_button, theme_text, theme_accent);
-        }
-    };
     auto* appearance = new AppearanceSettingsPage(preferences, background_canvas,
         settings_button, *root, *this,
-        [&](const QColor& text, const QColor& accent) {
-            theme_text = text;
-            theme_accent = accent;
+        [&](const QColor& text, const QColor& accent, const QColor& hover,
+            const QColor& selected, const QColor& divider_color, const QColor& secondary_text) {
+            theme_text_ = text;
+            theme_secondary_text_ = secondary_text;
+            theme_accent_ = accent;
+            theme_hover_ = hover;
+            theme_selected_ = selected;
+            theme_divider_ = divider_color;
             update_category_styles();
+            update_label_colors();
         }, this);
     for (std::size_t index = 0; index < categories.size(); ++index) {
         const QString category = QString::fromUtf8(categories[index]);
@@ -139,8 +133,8 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
         button->setCheckable(true);
         button->setMinimumHeight(38);
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        category_buttons[index] = button;
-        apply_category_style(button, theme_text, theme_accent);
+        category_buttons_[index] = button;
+        apply_category_style(button, theme_text_, theme_accent_, theme_hover_, theme_selected_, theme_divider_);
         category_group->addButton(button, static_cast<int>(index));
         navigation_layout->addWidget(button);
 
@@ -171,6 +165,7 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
         settings_pages->addWidget(page_scroll);
     }
     navigation_layout->addStretch();
+    update_label_colors();
 
     auto* divider = new QFrame(this);
     divider->setObjectName(QStringLiteral("navigationDivider"));
@@ -188,3 +183,29 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
 }
 
 } // namespace local_team::ui
+
+
+void local_team::ui::SettingsPanel::update_category_styles()
+{
+    for (auto* button : category_buttons_) {
+        if (button != nullptr) {
+            apply_category_style(button, theme_text_, theme_accent_, theme_hover_, theme_selected_, theme_divider_);
+        }
+    }
+}
+
+void local_team::ui::SettingsPanel::update_label_colors()
+{
+    if (root_widget_ == nullptr) return;
+    const auto labels = root_widget_->findChildren<QLabel*>();
+    for (auto* label : labels) {
+        const QString name = label->objectName();
+        if (name == QStringLiteral("settingsHeading") || name == QStringLiteral("sectionHeading") ||
+            name == QStringLiteral("settingTitle")) {
+            label->setStyleSheet(QStringLiteral("color: %1;").arg(theme_text_.name()));
+        } else if (name == QStringLiteral("settingsSubtitle") || name == QStringLiteral("sectionHint") ||
+            name == QStringLiteral("settingValue") || name == QStringLiteral("settingsPlaceholder")) {
+            label->setStyleSheet(QStringLiteral("color: %1;").arg(theme_secondary_text_.name()));
+        }
+    }
+}

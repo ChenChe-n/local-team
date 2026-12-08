@@ -54,7 +54,7 @@ void MainWindow::update_overlay_geometry()
 {
     if (centralWidget() == nullptr || settings_panel_ == nullptr || settings_button_ == nullptr) return;
     const QSize area = centralWidget()->size();
-    const int panel_width = qBound(380, area.width() * 43 / 100, 500);
+    const int panel_width = area.width() < 800 ? area.width() : qMin(area.width() * 48 / 100, 560);
     background_canvas_->setGeometry(centralWidget()->rect());
     background_canvas_->lower();
     content_surface_->setGeometry(12, 12, area.width() - 24, area.height() - 24);

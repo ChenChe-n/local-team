@@ -111,7 +111,7 @@ std::expected<QImage, QString> decode_image(const QString& path)
     }
     const int stream_index = av_find_best_stream(format.get(), AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     if (stream_index < 0) {
-        return std::unexpected(QStringLiteral("文件中没有可解码的图片。"));
+        return std::unexpected(QStringLiteral("文件中没有可解码的图片：%1").arg(ffmpeg_error(stream_index)));
     }
 
     const AVCodecParameters* parameters = format->streams[stream_index]->codecpar;
@@ -138,7 +138,8 @@ std::expected<QImage, QString> decode_image(const QString& path)
     while (av_read_frame(format.get(), packet.get()) >= 0) {
         if (packet->stream_index == stream_index) {
             auto image = receive_image(codec.get(), frame.get(), packet.get());
-            if (image || !image.error().isEmpty()) return image;
+            if (image) return image;
+            if (!image.error().isEmpty()) return image;
         }
         av_packet_unref(packet.get());
     }
