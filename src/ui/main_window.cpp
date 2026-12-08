@@ -75,21 +75,6 @@ namespace {
         .arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha());
 }
 
-[[nodiscard]] QIcon tinted_gear_icon(const QColor& color)
-{
-    QPixmap source(QStringLiteral(":/icons/settings-gear.png"));
-    if (source.isNull()) {
-        return {};
-    }
-    QPixmap mask(source.size());
-    mask.fill(Qt::transparent);
-    QPainter painter(&mask);
-    painter.drawPixmap(0, 0, source);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(mask.rect(), color);
-    return QIcon(mask);
-}
-
 [[nodiscard]] QIcon palette_icon(const QColor& background, const QColor& surface,
     const QColor& accent, const QColor& text)
 {
@@ -162,17 +147,14 @@ MainWindow::MainWindow(QString cache_path, QString version, cfs::config::Store& 
     settings_panel_ = create_settings_panel(root, cache_path, version);
     settings_panel_->hide();
 
-    settings_button_ = new fluent::basicinput::Button(root);
+    settings_button_ = new QPushButton(root);
     settings_button_->setObjectName(QStringLiteral("gearButton"));
-    settings_button_->setIcon(tinted_gear_icon(QColor(QStringLiteral("#ffffff"))));
+    settings_button_->setIcon(QIcon(QStringLiteral(":/icons/settings-gear.png")));
     settings_button_->setIconSize(QSize(24, 24));
-    settings_button_->setFluentStyle(fluent::basicinput::Button::Accent);
-    settings_button_->setFocusVisual(false);
     settings_button_->setFixedSize(48, 48);
     settings_button_->setCheckable(true);
     settings_button_->setToolTip(QStringLiteral("设置"));
     settings_button_->setAccessibleName(QStringLiteral("设置"));
-    settings_button_->setCornerRadii(QMargins(24, 24, 24, 24));
 
     setCentralWidget(root);
     connect(settings_button_, &QPushButton::toggled, this, &MainWindow::set_settings_visible);
@@ -225,14 +207,11 @@ QFrame* MainWindow::create_settings_panel(QWidget* parent, const QString& cache_
     settings_pages_ = new QStackedWidget(panel);
     for (std::size_t index = 0; index < categories.size(); ++index) {
         const QString category = QString::fromUtf8(categories[index]);
-        auto* button = new fluent::basicinput::Button(category, navigation);
+        auto* button = new QPushButton(category, navigation);
         button->setObjectName(QStringLiteral("categoryTab"));
-        button->setFluentStyle(fluent::basicinput::Button::Subtle);
-        button->setFocusVisual(false);
         button->setCheckable(true);
         button->setMinimumHeight(38);
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        button->setTextColorRole(fluent::basicinput::Button::TextColorRole::Secondary);
         category_group->addButton(button, static_cast<int>(index));
         navigation_layout->addWidget(button);
 
@@ -302,10 +281,8 @@ QWidget* MainWindow::create_theme_page(QWidget* parent)
     grid->setVerticalSpacing(8);
     for (std::size_t index = 0; index < themes_.size(); ++index) {
         const auto& theme = themes_[index];
-        auto* button = new fluent::basicinput::Button(theme.name, page);
+        auto* button = new QPushButton(theme.name, page);
         button->setObjectName(QStringLiteral("themePreset"));
-        button->setFluentStyle(fluent::basicinput::Button::Subtle);
-        button->setFocusVisual(false);
         button->setCheckable(true);
         button->setIcon(palette_icon(theme.background, theme.surface, theme.accent, theme.text));
         button->setIconSize(QSize(44, 30));
@@ -347,12 +324,10 @@ QWidget* MainWindow::create_theme_page(QWidget* parent)
 
     constexpr std::array color_names{"窗口背景", "菜单表面", "强调色", "文字颜色"};
     for (std::size_t index = 0; index < color_buttons_.size(); ++index) {
-        auto* button = new fluent::basicinput::Button(page);
+        auto* button = new QPushButton(page);
         button->setObjectName(QStringLiteral("themeColorButton"));
-        button->setFluentStyle(fluent::basicinput::Button::Standard);
-        button->setFocusVisual(false);
-        button->setMinimumWidth(105);
-        button->setMinimumHeight(34);
+        button->setMinimumWidth(120);
+        button->setMinimumHeight(36);
         color_buttons_[index] = button;
         add_theme_row(layout, QString::fromUtf8(color_names[index]), button, page);
         connect(button, &QPushButton::clicked, this, [this, index, button] {
@@ -484,7 +459,22 @@ void MainWindow::apply_theme()
         QScrollBar::handle:vertical { min-height: 28px; background: %5; border-radius: 3px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { height: 0; background: transparent; }
-    )").arg(theme.text.name(), rgba(background), rgba(divider), rgba(panel), rgba(divider), theme.text.darker(145).name(), rgba(background)));
+        QPushButton#gearButton { background: %8; color: white; border: none; border-radius: 24px; padding: 0; }
+        QPushButton#gearButton:hover { background: %9; }
+        QPushButton#gearButton:pressed { background: %10; }
+        QPushButton#gearButton:focus { outline: none; }
+        QPushButton#categoryTab { background: transparent; color: %1; border: none; border-radius: 6px; text-align: left; padding: 0 12px; }
+        QPushButton#categoryTab:hover { background: %11; }
+        QPushButton#categoryTab:checked { background: %12; color: %1; }
+        QPushButton#categoryTab:focus { outline: none; }
+        QPushButton#themePreset { background: transparent; color: %1; border: 1px solid transparent; border-radius: 8px; padding: 8px; text-align: left; }
+        QPushButton#themePreset:hover { background: %11; }
+        QPushButton#themePreset:checked { background: %12; border: 1px solid transparent; }
+        QPushButton#themePreset:focus { outline: none; }
+        QPushButton#themeColorButton { background: %12; color: %1; border: none; border-radius: 6px; padding: 6px 10px; text-align: left; }
+        QPushButton#themeColorButton:hover { background: %11; }
+        QPushButton#themeColorButton:focus { outline: none; }
+    )").arg(theme.text.name(), rgba(background), rgba(divider), rgba(panel), rgba(divider), theme.text.darker(145).name(), rgba(background), theme.accent.name(), theme.accent.lighter(112).name(), theme.accent.darker(112).name(), rgba(hover), rgba(QColor(theme.accent.red(), theme.accent.green(), theme.accent.blue(), 32))));
     update_theme_controls();
 }
 

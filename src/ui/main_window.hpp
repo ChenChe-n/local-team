@@ -57,13 +57,13 @@ private:
     std::array<ThemePalette, 4> themes_;
     std::size_t current_theme_{};
     QFrame* content_surface_{};
-    fluent::basicinput::Button* settings_button_{};
+    QPushButton* settings_button_{};
     QFrame* settings_panel_{};
     QStackedWidget* settings_pages_{};
     fluent::basicinput::Slider* opacity_slider_{};
     QLabel* opacity_value_{};
-    std::array<fluent::basicinput::Button*, 4> preset_buttons_{};
-    std::array<fluent::basicinput::Button*, 4> color_buttons_{};
+    std::array<QPushButton*, 4> preset_buttons_{};
+    std::array<QPushButton*, 4> color_buttons_{};
 };
 
 } // namespace cfs::ui
