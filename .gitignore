@@ -1,0 +1,17 @@
+# CMake
+/build/
+/out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# vcpkg
+/vcpkg_installed/
+
+# IDE user settings
+*.user
+*.suo
+
+# Local machine data
+/local/

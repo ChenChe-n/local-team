@@ -1,0 +1,13 @@
+{
+  "name": "cfs",
+  "version-string": "0.1.0",
+  "builtin-baseline": "d5ec528843d29e3a52d745a64b469f810b2cedbf",
+  "dependencies": [
+    {
+      "name": "qtbase",
+      "version>=": "6.8.2",
+      "default-features": false,
+      "features": ["widgets"]
+    }
+  ]
+}
