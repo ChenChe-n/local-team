@@ -1,0 +1,67 @@
+# 局域网通信与数据架构
+
+## 范围
+
+每台设备独立运行 CFS，不依赖云端账号、消息服务器或中继。网络断开时，界面和本机数据仍可用；对端离线时，发送端保留待发送消息，重新发现对端后重试。SQLite 只保存本机数据，不共享数据库文件。
+
+## 模块边界
+
+| 模块 | 职责 | 依赖方向 |
+| --- | --- | --- |
+| `config` | 本机设置、数据库连接、事务和 schema migration | 不依赖网络、界面 |
+| `identity` | 设备身份、公钥指纹、好友信任 | 依赖 config 持久化接口 |
+| `discovery` | LAN 设备发现和端点更新 | 依赖 identity；不代表对端已可信 |
+| `transport` | TLS 会话、帧解析、超时、重连、限流 | 依赖 Asio 和 OpenSSL |
+| `chat` | 会话、消息去重、发送队列、历史同步 | 依赖 identity、transport、repository 接口 |
+| `media` | 捕获、编码、协商、加密传输和播放 | 依赖 FFmpeg、transport 的信令接口 |
+| `ui` | 好友、聊天、记忆链接和共享控制 | 只依赖业务服务接口 |
+
+业务层不直接持有 SQLite 连接、socket 或 FFmpeg 对象。异步回调不访问界面对象；结果通过 UI 事件队列回主线程。
+
+## LAN 发现与信任
+
+- 使用接口范围内的 UDP multicast 广播设备 ID、协议主版本、监听端口和公钥指纹；不广播消息正文、好友信息或私钥。
+- 发现结果只用于候选连接。建立连接后，通过 TLS 1.3 握手验证已配对设备的证书指纹；发现报文不能授予好友身份。
+- 首次配对由用户确认设备名称和指纹，可通过面对面核验或 QR 邀请交换公钥指纹。指纹改变时暂停连接并要求重新确认。
+- 只接受 LAN 地址；不配置公网 STUN/TURN、云中继或自动端口映射。网络接口变化时更新候选端点并重连。
+
+## 聊天协议
+
+控制连接使用 Asio 异步 TCP 和 TLS 1.3。每帧采用 4 字节网络序长度前缀，后接 UTF-8 JSON 信封；帧长上限 1 MiB。信封包含协议版本、消息类型、请求 ID、消息 ID、发送设备 ID 和负载。未知主版本拒绝，未知可选字段忽略；解析失败、超长帧和速率超限时关闭会话。
+
+消息由 `ChatService` 暴露 `send(conversation, body)`、`history(conversation, cursor, limit)`、`subscribe(events)` 和 `retry_pending(peer)`。服务返回消息 ID 和发送状态，不向 UI 暴露传输细节。
+
+- 消息以不可变 ID 去重；重试保持原 ID。
+- 接收方先在一个短事务中持久化，再回送 durable ACK；ACK 仅表示已写入接收方本机。
+- 发送方分别记录 queued、sent、delivered、read 状态；状态定义和权限不混用。
+- 一对一及小型群组由设备间直连扇出。每个发送端维护本机序号；历史排序以服务端时间、发送端 ID 和序号形成稳定顺序，不声称全局强一致。
+- 离线消息只由发送端本机队列保管并重试。发送设备长期离线时，不承诺云端式代存或跨设备同步。
+
+## 业务接口契约
+
+业务 API 使用稳定 ID、值类型和 `std::expected` 错误；不传递 SQLite 行 ID、socket 或 FFmpeg 指针。
+
+- `FriendService`：`invite(identity)`、`accept(invite_id)`、`remove(peer_id)`、`list()`。好友状态包括 pending、accepted、blocked；移除好友不删除历史消息。
+- `MemoryLinkService`：`create(owner_id, target, label)`、`update(link_id, target, label)`、`remove(link_id)`、`list(owner_id, cursor)`。链接指向业务对象的稳定 ID，不能依赖显示名称或数据库行号。
+- `ChatService`：`create_direct(peer_id)`、`create_group(peer_ids)`、`send(conversation_id, body)`、`history(conversation_id, cursor, limit)`、`subscribe(events)`、`retry_pending(peer_id)`。发送返回稳定消息 ID；分页游标不暴露 SQL。
+- `VideoShareService`：`request(peer_id, source)`、`accept(session_id)`、`reject(session_id)`、`stop(session_id)`、`subscribe(events)`。状态至少包含 requesting、active、stopping、ended、failed；每个 session 绑定明确的发送端、接收端和媒体能力。
+- 异步操作支持取消；超时、断连和拒绝作为明确结果返回。事件携带业务 ID 和单调递增的本地序号，UI 可检测丢失并重新查询快照。
+
+## 视频共享
+
+接收端必须明确接受；发送端持续显示共享状态，用户可随时停止。`source` 限定为用户明确选择的屏幕或窗口。
+
+- FFmpeg 负责屏幕/窗口采集、像素格式转换、低延迟编码和解码。协商宽高、帧率、码率及编码能力；带宽下降时降低帧率或码率。
+- 控制信令通过已认证的 TLS 聊天连接。媒体走独立的加密实时媒体通道，优先采用 WebRTC/DTLS-SRTP；仅提供 LAN host candidate，不使用公网 STUN/TURN。
+- 媒体通道作为 `MediaTransport` 接口实现，避免把视频帧塞进聊天 TCP 流。后续选择具体 WebRTC 库时再加入 vcpkg 依赖和实现。
+- 视频帧、音频帧和临时编码块不进 SQLite。若后续增加录制/文件共享，先定义明确的文件生命周期、配额和用户确认，再新增存储实现。
+
+## 持久化与事务
+
+当前数据库只创建 `settings(key, value)`。版本由 SQLite `user_version` 管理；migration 在 `BEGIN IMMEDIATE` 事务中执行，版本高于程序支持范围时拒绝写入。配置值为 UTF-8 文本，由调用方负责业务序列化。数据库位于 Qt `AppLocalDataLocation`，不写入源码目录。
+
+`Store` 提供 `open`、`get`、`set`、`erase`、`begin_transaction`；`Transaction` 提供相同的读写操作及 `commit`/`rollback`。事务持有连接互斥锁，析构时回滚。所有 SQL 使用预编译语句和绑定参数；存储错误通过 `std::expected` 返回。
+
+SQLite 使用 WAL 和 `synchronous=FULL`。当前单连接由互斥锁串行访问；将来增加只读连接后，WAL 可支持本机读写并发，写操作仍由 SQLite 串行化。网络服务通过 storage executor 排队写入，事务保持短小，不在事务中等待网络或用户输入。
+
+好友、记忆链接、会话、消息、投递状态和共享记录都只在对应业务功能开始实现时增加 migration 与 repository；当前不创建这些表。私钥和 TLS 凭据不以明文写入 settings，后续使用系统凭据库。

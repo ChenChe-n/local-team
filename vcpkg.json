@@ -1,13 +1,27 @@
 {
   "name": "cfs",
   "version-string": "0.1.0",
-  "builtin-baseline": "d5ec528843d29e3a52d745a64b469f810b2cedbf",
+  "builtin-baseline": "a06f181f28277b10436c3d239af078d6d0c1bc32",
   "dependencies": [
     {
+      "name": "asio",
+      "features": [
+        "openssl"
+      ]
+    },
+    "ffmpeg",
+    "openssl",
+    {
       "name": "qtbase",
-      "version>=": "6.8.2",
+      "version>=": "6.12.0",
       "default-features": false,
-      "features": ["widgets"]
+      "features": [
+        "widgets"
+      ]
+    },
+    {
+      "name": "sqlite3",
+      "version>=": "3.54.1"
     }
   ]
 }
