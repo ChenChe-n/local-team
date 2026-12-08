@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QImage>
 #include <QMainWindow>
 #include <QString>
 
@@ -18,6 +19,8 @@ class QVBoxLayout;
 namespace fluent::basicinput { class Button; class ColorPicker; class Slider; }
 
 namespace cfs::ui {
+
+class BackgroundCanvas;
 
 /// @brief 响应式主窗口，提供 Fluent 风格设置侧栏。
 class MainWindow final : public QMainWindow {
@@ -52,11 +55,16 @@ private:
     void select_theme(std::size_t index);
     void choose_theme_color(std::size_t color_index, QWidget* anchor);
     void update_theme_controls();
+    void choose_background_image();
+    void clear_background_image();
+    [[nodiscard]] bool persist_background(const QString& path);
 
     cfs::config::Store& config_store_;
     std::array<ThemePalette, 4> themes_;
     std::size_t current_theme_{};
     QFrame* content_surface_{};
+    BackgroundCanvas* background_canvas_{};
+    QLabel* background_status_{};
     QPushButton* settings_button_{};
     QFrame* settings_panel_{};
     QStackedWidget* settings_pages_{};

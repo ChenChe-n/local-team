@@ -6,11 +6,17 @@
 #include <QButtonGroup>
 #include <QColor>
 #include <QDialog>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPaintEvent>
 #include <QPixmap>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -18,6 +24,7 @@
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -28,12 +35,123 @@
 #include <utility>
 
 #include "../config/config_store.hpp"
+#include "../media/image_file.hpp"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
 
 namespace cfs::ui {
+
+class FloatingGearButton final : public QPushButton {
+public:
+    explicit FloatingGearButton(QWidget* parent = nullptr) : QPushButton(parent)
+    {
+        setMouseTracking(true);
+        setAttribute(Qt::WA_Hover);
+    }
+
+    void set_appearance(QPixmap icon, QColor accent)
+    {
+        icon_ = std::move(icon);
+        accent_ = std::move(accent);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QColor fill = accent_;
+        if (isDown()) fill = fill.darker(112);
+        else if (underMouse()) fill = fill.lighter(112);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(fill);
+        painter.drawEllipse(rect().adjusted(0, 0, -1, -1));
+        constexpr int icon_extent = 24;
+        const QRect target((width() - icon_extent) / 2, (height() - icon_extent) / 2,
+            icon_extent, icon_extent);
+        if (!icon_.isNull()) {
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.drawPixmap(target, icon_);
+        } else {
+            painter.save();
+            painter.translate(rect().center());
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Qt::white);
+            QPainterPath gear;
+            gear.addEllipse(QRectF(-7, -7, 14, 14));
+            for (int tooth = 0; tooth < 8; ++tooth) {
+                painter.save();
+                painter.rotate(tooth * 45.0);
+                gear.addRoundedRect(QRectF(-2.1, -11, 4.2, 6), 1.0, 1.0);
+                painter.restore();
+            }
+            painter.drawPath(gear);
+            painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+            painter.drawEllipse(QRectF(-3.2, -3.2, 6.4, 6.4));
+            painter.restore();
+        }
+    }
+
+private:
+    QPixmap icon_;
+    QColor accent_{QStringLiteral("#005fb8")};
+};
+
+class BackgroundCanvas final : public QWidget {
+public:
+    explicit BackgroundCanvas(QWidget* parent = nullptr) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_StyledBackground, false);
+    }
+
+    void set_image(QImage image)
+    {
+        image_ = std::move(image);
+        update();
+    }
+
+    void set_theme_color(const QColor& background)
+    {
+        const int hue = background.hslHue() < 0 ? 0 : background.hslHue();
+        const int saturation = (std::min)(background.hslSaturation(), 34);
+        const int lightness = background.lightness();
+        first_ = QColor::fromHsl(hue, saturation, lightness);
+        const int offset = lightness < 128 ? 4 : -4;
+        second_ = QColor::fromHsl(hue, saturation, std::clamp(lightness + offset, 0, 255));
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        if (!image_.isNull()) {
+            const QSize target = size();
+            const QPixmap scaled = QPixmap::fromImage(image_).scaled(
+                target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            const QRect crop((scaled.width() - target.width()) / 2,
+                (scaled.height() - target.height()) / 2, target.width(), target.height());
+            painter.drawPixmap(rect(), scaled, crop);
+            return;
+        }
+
+        constexpr int tile = 56;
+        for (int y = 0; y < height(); y += tile) {
+            for (int x = 0; x < width(); x += tile) {
+                painter.fillRect(QRect(x, y, tile, tile), ((x / tile + y / tile) % 2) ? second_ : first_);
+            }
+        }
+    }
+
+private:
+    QImage image_;
+    QColor first_{QStringLiteral("#f3f3f3")};
+    QColor second_{QStringLiteral("#e9e9e9")};
+};
+
 namespace {
 
 [[nodiscard]] QWidget* make_setting_row(const QString& title, const QString& value, QWidget* parent)
@@ -141,13 +259,15 @@ MainWindow::MainWindow(QString cache_path, QString version, cfs::config::Store& 
 
     auto* root = new QWidget(this);
     root->setObjectName(QStringLiteral("root"));
+    background_canvas_ = new BackgroundCanvas(root);
+    background_canvas_->setObjectName(QStringLiteral("backgroundCanvas"));
     content_surface_ = new QFrame(root);
     content_surface_->setObjectName(QStringLiteral("contentSurface"));
 
     settings_panel_ = create_settings_panel(root, cache_path, version);
     settings_panel_->hide();
 
-    settings_button_ = new QPushButton(root);
+    settings_button_ = new FloatingGearButton(root);
     settings_button_->setObjectName(QStringLiteral("gearButton"));
     settings_button_->setIcon(QIcon(QStringLiteral(":/icons/settings-gear.png")));
     settings_button_->setIconSize(QSize(24, 24));
@@ -157,6 +277,19 @@ MainWindow::MainWindow(QString cache_path, QString version, cfs::config::Store& 
     settings_button_->setAccessibleName(QStringLiteral("设置"));
 
     setCentralWidget(root);
+    const auto saved_background = config_store_.get("ui.background.image");
+    if (saved_background && *saved_background) {
+        const QString path = QString::fromUtf8((**saved_background).c_str());
+        const auto image = cfs::media::decode_image(path);
+        if (image) {
+            background_canvas_->set_image(*image);
+            background_status_->setText(QFileInfo(path).fileName());
+        } else if (background_status_ != nullptr) {
+            background_status_->setText(QStringLiteral("背景图片不可用；使用主题棋盘格。"));
+        }
+    } else if (background_status_ != nullptr) {
+        background_status_->setText(QStringLiteral("使用当前主题色生成的棋盘格"));
+    }
     connect(settings_button_, &QPushButton::toggled, this, &MainWindow::set_settings_visible);
     update_overlay_geometry();
     apply_theme();
@@ -167,7 +300,6 @@ QFrame* MainWindow::create_settings_panel(QWidget* parent, const QString& cache_
     auto* panel = new QFrame(parent);
     panel->setObjectName(QStringLiteral("settingsPanel"));
     panel->setAttribute(Qt::WA_StyledBackground);
-    panel->setAttribute(Qt::WA_TranslucentBackground);
 
     auto* panel_layout = new QVBoxLayout(panel);
     panel_layout->setContentsMargins(22, 20, 20, 18);
@@ -274,6 +406,25 @@ QWidget* MainWindow::create_theme_page(QWidget* parent)
     section_hint->setObjectName(QStringLiteral("sectionHint"));
     section_hint->setWordWrap(true);
     layout->addWidget(section_hint);
+
+    auto* image_actions = new QWidget(page);
+    auto* image_actions_layout = new QHBoxLayout(image_actions);
+    image_actions_layout->setContentsMargins(0, 10, 0, 2);
+    image_actions_layout->setSpacing(8);
+    auto* choose_image = new QPushButton(QStringLiteral("选择图片…"), image_actions);
+    choose_image->setObjectName(QStringLiteral("themeColorButton"));
+    auto* clear_image = new QPushButton(QStringLiteral("使用棋盘格"), image_actions);
+    clear_image->setObjectName(QStringLiteral("themeColorButton"));
+    image_actions_layout->addWidget(choose_image);
+    image_actions_layout->addWidget(clear_image);
+    image_actions_layout->addStretch();
+    layout->addWidget(image_actions);
+    background_status_ = new QLabel(page);
+    background_status_->setObjectName(QStringLiteral("settingValue"));
+    background_status_->setWordWrap(true);
+    layout->addWidget(background_status_);
+    connect(choose_image, &QPushButton::clicked, this, &MainWindow::choose_background_image);
+    connect(clear_image, &QPushButton::clicked, this, &MainWindow::clear_background_image);
 
     auto* grid = new QGridLayout;
     grid->setContentsMargins(0, 14, 0, 14);
@@ -444,7 +595,7 @@ void MainWindow::apply_theme()
 #endif
     setStyleSheet(QStringLiteral(R"(
         QWidget#root { background: %7; color: %1; font-family: "Segoe UI"; font-size: 14px; }
-        QFrame#contentSurface { background: %2; border: 1px solid %3; border-radius: 10px; }
+        QFrame#contentSurface { background: transparent; border: none; }
         QFrame#settingsPanel { background-color: %4; color: %1; border: none; border-right: 1px solid %5; }
         QLabel#settingsHeading { color: %1; font-size: 23px; font-weight: 600; }
         QLabel#settingsSubtitle, QLabel#sectionHint { color: %6; }
@@ -475,7 +626,89 @@ void MainWindow::apply_theme()
         QPushButton#themeColorButton:hover { background: %11; }
         QPushButton#themeColorButton:focus { outline: none; }
     )").arg(theme.text.name(), rgba(background), rgba(divider), rgba(panel), rgba(divider), theme.text.darker(145).name(), rgba(background), theme.accent.name(), theme.accent.lighter(112).name(), theme.accent.darker(112).name(), rgba(hover), rgba(QColor(theme.accent.red(), theme.accent.green(), theme.accent.blue(), 32))));
+    const int icon_luminance = theme.accent.lightness();
+    const QColor icon_color = icon_luminance > 150 ? QColor(QStringLiteral("#202020")) : QColor(Qt::white);
+    QImage source_icon(QStringLiteral(":/icons/settings-gear.png"));
+    if (!source_icon.isNull()) {
+        source_icon = source_icon.convertToFormat(QImage::Format_ARGB32);
+        for (int y = 0; y < source_icon.height(); ++y) {
+            auto* pixels = reinterpret_cast<QRgb*>(source_icon.scanLine(y));
+            for (int x = 0; x < source_icon.width(); ++x) {
+                const int alpha = qAlpha(pixels[x]);
+                pixels[x] = qRgba(icon_color.red(), icon_color.green(), icon_color.blue(), alpha);
+            }
+        }
+        static_cast<FloatingGearButton*>(settings_button_)->set_appearance(
+            QPixmap::fromImage(source_icon), theme.accent);
+    } else {
+        static_cast<FloatingGearButton*>(settings_button_)->set_appearance({}, theme.accent);
+    }
+    settings_button_->setStyleSheet(QStringLiteral("QPushButton { background: transparent; border: none; padding: 0; }"));
+    settings_panel_->setStyleSheet(QStringLiteral(
+        "QFrame#settingsPanel { background-color: %1; color: %2; border: none; border-right: 1px solid %3; }")
+        .arg(rgba(panel), theme.text.name(), rgba(divider)));
+    background_canvas_->set_theme_color(theme.background);
     update_theme_controls();
+}
+
+bool MainWindow::persist_background(const QString& path)
+{
+    auto result = config_store_.begin_transaction();
+    if (!result) return false;
+    auto transaction = std::move(*result);
+    if (!transaction.set("ui.background.image", path.toUtf8().toStdString())) return false;
+    return static_cast<bool>(transaction.commit());
+}
+
+void MainWindow::choose_background_image()
+{
+    const QString source = QFileDialog::getOpenFileName(
+        this, QStringLiteral("选择背景图片"),
+        QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+        QStringLiteral("图片文件 (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.tif *.tiff)"));
+    if (source.isEmpty()) return;
+
+    const auto decoded = cfs::media::decode_image(source);
+    if (!decoded) {
+        background_status_->setText(decoded.error());
+        return;
+    }
+    const auto png = cfs::media::encode_png(*decoded);
+    if (!png) {
+        background_status_->setText(png.error());
+        return;
+    }
+
+    const QString directory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+        .filePath(QStringLiteral("background"));
+    if (!QDir().mkpath(directory)) {
+        background_status_->setText(QStringLiteral("无法创建背景图片目录。"));
+        return;
+    }
+    const QString destination = QDir(directory).filePath(QStringLiteral("user0.png"));
+    QSaveFile output(destination);
+    if (!output.open(QIODevice::WriteOnly) || output.write(*png) != png->size() || !output.commit()) {
+        output.cancelWriting();
+        background_status_->setText(QStringLiteral("背景图片保存失败。"));
+        return;
+    }
+    if (!persist_background(destination)) {
+        background_status_->setText(QStringLiteral("图片已保存，但设置写入失败。"));
+        return;
+    }
+
+    background_canvas_->set_image(*decoded);
+    background_status_->setText(QFileInfo(source).fileName() + QStringLiteral(" · 已转换为 PNG"));
+}
+
+void MainWindow::clear_background_image()
+{
+    if (!persist_background(QString())) {
+        background_status_->setText(QStringLiteral("背景设置写入失败。"));
+        return;
+    }
+    background_canvas_->set_image(QImage());
+    background_status_->setText(QStringLiteral("使用当前主题色生成的棋盘格"));
 }
 
 void MainWindow::persist_theme(const QString& key, const QString& value)
@@ -567,6 +800,8 @@ void MainWindow::update_overlay_geometry()
     if (centralWidget() == nullptr || settings_panel_ == nullptr || settings_button_ == nullptr) return;
     const QSize area = centralWidget()->size();
     const int panel_width = qBound(380, area.width() * 43 / 100, 500);
+    background_canvas_->setGeometry(centralWidget()->rect());
+    background_canvas_->lower();
     content_surface_->setGeometry(12, 12, area.width() - 24, area.height() - 24);
     settings_panel_->setGeometry(0, 0, panel_width, area.height());
     settings_button_->move(18, area.height() - settings_button_->height() - 18);

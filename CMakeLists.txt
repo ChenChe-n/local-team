@@ -31,9 +31,9 @@ FetchContent_Declare(FluentQt
 FetchContent_MakeAvailable(FluentQt)
 
 if(WIN32)
-    qt_add_executable(cfs WIN32 src/main.cpp src/config/config_store.cpp src/ui/main_window.cpp src/ui/resources.qrc)
+    qt_add_executable(cfs WIN32 src/main.cpp src/config/config_store.cpp src/media/image_file.cpp src/ui/main_window.cpp src/ui/resources.qrc)
 else()
-    qt_add_executable(cfs src/main.cpp src/config/config_store.cpp src/ui/main_window.cpp src/ui/resources.qrc)
+    qt_add_executable(cfs src/main.cpp src/config/config_store.cpp src/media/image_file.cpp src/ui/main_window.cpp src/ui/resources.qrc)
 endif()
 
 target_compile_definitions(cfs PRIVATE CFS_VERSION="${PROJECT_VERSION}")

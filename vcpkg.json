@@ -9,7 +9,12 @@
         "openssl"
       ]
     },
-    "ffmpeg",
+    {
+      "name": "ffmpeg",
+      "features": [
+        "zlib"
+      ]
+    },
     "openssl",
     {
       "name": "qtbase",
