@@ -1,20 +1,14 @@
 #include "main_window.hpp"
 
 #include <QButtonGroup>
-#include <QColor>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QIcon>
 #include <QLabel>
-#include <QPainter>
-#include <QPainterPath>
-#include <QPixmap>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSizePolicy>
 #include <QStackedWidget>
-#include <QStyle>
-#include <QTransform>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -24,71 +18,34 @@
 namespace cfs::ui {
 namespace {
 
-[[nodiscard]] QIcon make_gear_icon()
+[[nodiscard]] QWidget* make_setting_row(const QString& title, const QString& value, QWidget* parent)
 {
-    constexpr int canvas_size = 72;
-    constexpr qreal center = 36.0;
-    QPixmap pixmap(canvas_size, canvas_size);
-    pixmap.fill(Qt::transparent);
+    auto* row = new QWidget(parent);
+    auto* layout = new QVBoxLayout(row);
+    layout->setContentsMargins(0, 10, 0, 10);
+    layout->setSpacing(5);
 
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-
-    QPainterPath gear;
-    gear.addEllipse(QRectF(22.0, 22.0, 28.0, 28.0));
-    for (int tooth_index = 0; tooth_index < 8; ++tooth_index) {
-        QPainterPath tooth;
-        tooth.addRoundedRect(QRectF(31.0, 6.0, 10.0, 22.0), 2.5, 2.5);
-        QTransform transform;
-        transform.translate(center, center);
-        transform.rotate(static_cast<qreal>(tooth_index) * 45.0);
-        transform.translate(-center, -center);
-        gear = gear.united(transform.map(tooth));
-    }
-
-    QPainterPath center_hole;
-    center_hole.addEllipse(QRectF(31.0, 31.0, 10.0, 10.0));
-    gear = gear.subtracted(center_hole);
-
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(QStringLiteral("#d7e1ec")));
-    painter.drawPath(gear);
-    return QIcon(pixmap);
-}
-
-[[nodiscard]] QFrame* make_setting_card(const QString& title, const QString& value)
-{
-    auto* card = new QFrame;
-    card->setObjectName(QStringLiteral("settingCard"));
-
-    auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(16, 14, 16, 14);
-    layout->setSpacing(7);
-
-    auto* title_label = new QLabel(title, card);
+    auto* title_label = new QLabel(title, row);
     title_label->setObjectName(QStringLiteral("settingTitle"));
-
-    auto* value_label = new QLabel(value, card);
+    auto* value_label = new QLabel(value, row);
     value_label->setObjectName(QStringLiteral("settingValue"));
     value_label->setWordWrap(true);
     value_label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-
     layout->addWidget(title_label);
     layout->addWidget(value_label);
-    return card;
+    return row;
 }
 
-[[nodiscard]] QWidget* make_placeholder_page(const QString& title)
+[[nodiscard]] QWidget* make_placeholder_page(const QString& title, QWidget* parent)
 {
-    auto* page = new QWidget;
+    auto* page = new QWidget(parent);
     auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(4, 8, 4, 4);
+    layout->setContentsMargins(16, 8, 4, 4);
 
     auto* placeholder = new QLabel(QStringLiteral("%1 设置将在后续版本开放").arg(title), page);
     placeholder->setObjectName(QStringLiteral("settingsPlaceholder"));
     placeholder->setAlignment(Qt::AlignCenter);
     placeholder->setWordWrap(true);
-
     layout->addStretch();
     layout->addWidget(placeholder);
     layout->addStretch();
@@ -106,75 +63,93 @@ MainWindow::MainWindow(QString cache_path, QString version, QWidget* parent)
 
     auto* root = new QWidget(this);
     root->setObjectName(QStringLiteral("root"));
-    auto* root_layout = new QHBoxLayout(root);
-    root_layout->setContentsMargins(16, 16, 16, 16);
-    root_layout->setSpacing(12);
+    content_surface_ = new QFrame(root);
+    content_surface_->setObjectName(QStringLiteral("contentSurface"));
+    content_surface_->setGeometry(12, 12, 1096, 736);
 
-    auto* rail = new QFrame(root);
-    rail->setObjectName(QStringLiteral("navigationRail"));
-    rail->setFixedWidth(64);
-    auto* rail_layout = new QVBoxLayout(rail);
-    rail_layout->setContentsMargins(8, 10, 8, 10);
-    rail_layout->setSpacing(8);
-    rail_layout->addStretch();
+    settings_panel_ = create_settings_panel(root, cache_path, version);
+    settings_panel_->hide();
 
-    settings_button_ = new QPushButton(rail);
+    settings_button_ = new QPushButton(root);
     settings_button_->setObjectName(QStringLiteral("gearButton"));
-    settings_button_->setIcon(make_gear_icon());
-    settings_button_->setIconSize(QSize(24, 24));
-    settings_button_->setFixedSize(46, 46);
+    settings_button_->setText(QStringLiteral("⚙"));
+    settings_button_->setFixedSize(44, 44);
     settings_button_->setCheckable(true);
     settings_button_->setToolTip(QStringLiteral("设置"));
     settings_button_->setAccessibleName(QStringLiteral("设置"));
-    rail_layout->addWidget(settings_button_, 0, Qt::AlignHCenter);
+    settings_button_->raise();
 
-    settings_panel_ = create_settings_panel(cache_path, version);
-    settings_panel_->setFixedWidth(340);
-    settings_panel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    settings_panel_->hide();
-
-    auto* content = new QFrame(root);
-    content->setObjectName(QStringLiteral("contentSurface"));
-    content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-
-    root_layout->addWidget(rail, 0);
-    root_layout->addWidget(settings_panel_, 0);
-    root_layout->addWidget(content, 1);
     setCentralWidget(root);
-
     connect(settings_button_, &QPushButton::toggled, this, &MainWindow::set_settings_visible);
+    update_overlay_geometry();
+
     setStyleSheet(QStringLiteral(R"(
         QWidget#root {
-            background: #0b0f14;
-            color: #e6edf5;
+            background: #f5f5f5;
+            color: #242424;
             font-family: "Segoe UI";
             font-size: 14px;
         }
-        QFrame#navigationRail, QFrame#settingsPanel, QFrame#contentSurface {
-            background: #111820;
-            border: 1px solid #202b38;
-            border-radius: 20px;
-        }
         QFrame#contentSurface {
-            background: #0e141b;
+            background: #fafafa;
+            border: 1px solid #e5e5e5;
+            border-radius: 8px;
+        }
+        QFrame#settingsPanel {
+            background: rgba(250, 250, 250, 238);
+            color: #242424;
+            border: none;
+            border-right: 1px solid rgba(0, 0, 0, 22);
         }
         QPushButton#gearButton, QPushButton#closeSettings {
-            background: #18222d;
-            border: 1px solid #273543;
-            border-radius: 14px;
+            color: #242424;
+            background: rgba(255, 255, 255, 224);
+            border: 1px solid #d1d1d1;
+            border-radius: 8px;
+            font-size: 20px;
         }
         QPushButton#gearButton:hover, QPushButton#closeSettings:hover {
-            background: #223141;
-            border-color: #3a5065;
+            background: #ebebeb;
+            border-color: #bdbdbd;
         }
         QPushButton#gearButton:checked {
-            background: #25394b;
-            border-color: #5c86aa;
+            color: #005fb8;
+            background: #e8f2fc;
+            border-color: #005fb8;
         }
         QLabel#settingsHeading {
-            color: #f1f5f9;
+            color: #242424;
             font-size: 20px;
-            font-weight: 650;
+            font-weight: 600;
+        }
+        QFrame#navigationDivider, QFrame#settingDivider {
+            background: rgba(0, 0, 0, 28);
+            border: none;
+            max-width: 1px;
+            max-height: 1px;
+        }
+        QPushButton#categoryTab {
+            color: #424242;
+            background: transparent;
+            border: none;
+            border-radius: 4px;
+            padding: 8px 10px;
+            text-align: left;
+        }
+        QPushButton#categoryTab:hover {
+            background: rgba(0, 0, 0, 12);
+        }
+        QPushButton#categoryTab:checked {
+            color: #005fb8;
+            background: rgba(0, 95, 184, 18);
+            font-weight: 600;
+        }
+        QLabel#settingTitle {
+            color: #242424;
+            font-weight: 600;
+        }
+        QLabel#settingValue, QLabel#settingsPlaceholder {
+            color: #616161;
         }
         QScrollArea {
             background: transparent;
@@ -183,84 +158,35 @@ MainWindow::MainWindow(QString cache_path, QString version, QWidget* parent)
         QScrollArea QWidget, QStackedWidget {
             background: transparent;
         }
-        QScrollArea QWidget#settingsScrollContent {
-            background: transparent;
-        }
-        QPushButton#categoryTab {
-            color: #9eacbb;
-            background: #151e28;
-            border: 1px solid #222f3c;
-            border-radius: 12px;
-            padding: 7px 13px;
-        }
-        QPushButton#categoryTab:hover {
-            color: #e6edf5;
-            background: #1b2835;
-        }
-        QPushButton#categoryTab:checked {
-            color: #f5f9ff;
-            background: #263b4e;
-            border-color: #456985;
-        }
-        QFrame#settingCard {
-            background: #151e28;
-            border: 1px solid #24313e;
-            border-radius: 15px;
-        }
-        QLabel#settingTitle {
-            color: #dfe7ef;
-            font-weight: 600;
-        }
-        QLabel#settingValue, QLabel#settingsPlaceholder {
-            color: #91a0af;
-        }
         QScrollBar:vertical {
-            width: 8px;
-            margin: 4px 1px;
+            width: 6px;
+            margin: 2px 0;
             background: transparent;
         }
         QScrollBar::handle:vertical {
             min-height: 28px;
-            background: #344454;
-            border-radius: 4px;
-        }
-        QScrollBar::handle:vertical:hover {
-            background: #496176;
+            background: rgba(0, 0, 0, 72);
+            border-radius: 3px;
         }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
             height: 0;
             background: transparent;
         }
-        QScrollBar:horizontal {
-            height: 7px;
-            margin: 1px 4px;
-            background: transparent;
-        }
-        QScrollBar::handle:horizontal {
-            min-width: 24px;
-            background: #344454;
-            border-radius: 3px;
-        }
-        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
-        QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-            width: 0;
-            background: transparent;
-        }
     )"));
 }
 
-QFrame* MainWindow::create_settings_panel(const QString& cache_path, const QString& version)
+QFrame* MainWindow::create_settings_panel(QWidget* parent, const QString& cache_path, const QString& version)
 {
-    auto* panel = new QFrame;
+    auto* panel = new QFrame(parent);
     panel->setObjectName(QStringLiteral("settingsPanel"));
+    panel->setAttribute(Qt::WA_StyledBackground);
 
     auto* panel_layout = new QVBoxLayout(panel);
-    panel_layout->setContentsMargins(18, 18, 18, 16);
-    panel_layout->setSpacing(16);
+    panel_layout->setContentsMargins(20, 18, 16, 16);
+    panel_layout->setSpacing(14);
 
     auto* heading_row = new QHBoxLayout;
-    heading_row->setSpacing(8);
     auto* heading = new QLabel(QStringLiteral("设置"), panel);
     heading->setObjectName(QStringLiteral("settingsHeading"));
     heading_row->addWidget(heading);
@@ -268,27 +194,24 @@ QFrame* MainWindow::create_settings_panel(const QString& cache_path, const QStri
 
     auto* close_button = new QPushButton(QStringLiteral("×"), panel);
     close_button->setObjectName(QStringLiteral("closeSettings"));
-    close_button->setFixedSize(34, 34);
+    close_button->setFixedSize(32, 32);
     close_button->setToolTip(QStringLiteral("关闭设置"));
     close_button->setAccessibleName(QStringLiteral("关闭设置"));
     heading_row->addWidget(close_button);
     panel_layout->addLayout(heading_row);
 
+    auto* body = new QHBoxLayout;
+    body->setContentsMargins(0, 0, 0, 0);
+    body->setSpacing(12);
+
     constexpr std::array categories{
         "常规", "外观", "视频", "音频", "网络", "好友", "存储", "关于"
     };
-    auto* tab_scroller = new QScrollArea(panel);
-    tab_scroller->setObjectName(QStringLiteral("categoryScroller"));
-    tab_scroller->setWidgetResizable(true);
-    tab_scroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    tab_scroller->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    tab_scroller->setFixedHeight(47);
-
-    auto* tab_content = new QWidget(tab_scroller);
-    tab_content->setObjectName(QStringLiteral("settingsScrollContent"));
-    auto* tab_layout = new QHBoxLayout(tab_content);
-    tab_layout->setContentsMargins(0, 1, 0, 5);
-    tab_layout->setSpacing(7);
+    auto* navigation = new QWidget(panel);
+    navigation->setFixedWidth(94);
+    auto* navigation_layout = new QVBoxLayout(navigation);
+    navigation_layout->setContentsMargins(0, 0, 0, 0);
+    navigation_layout->setSpacing(3);
 
     auto* category_group = new QButtonGroup(panel);
     category_group->setExclusive(true);
@@ -296,39 +219,41 @@ QFrame* MainWindow::create_settings_panel(const QString& cache_path, const QStri
 
     for (std::size_t index = 0; index < categories.size(); ++index) {
         const QString category = QString::fromUtf8(categories[index]);
-        auto* button = new QPushButton(category, tab_content);
+        auto* button = new QPushButton(category, navigation);
         button->setObjectName(QStringLiteral("categoryTab"));
         button->setCheckable(true);
-        button->setMinimumHeight(34);
-        button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        button->setMinimumHeight(36);
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         category_group->addButton(button, static_cast<int>(index));
-        tab_layout->addWidget(button);
+        navigation_layout->addWidget(button);
 
         QWidget* page = nullptr;
         if (index == 0) {
             page = new QWidget(settings_pages_);
             auto* page_layout = new QVBoxLayout(page);
-            page_layout->setContentsMargins(2, 4, 2, 4);
-            page_layout->setSpacing(10);
-            page_layout->addWidget(make_setting_card(QStringLiteral("缓存路径"), cache_path));
-            page_layout->addWidget(make_setting_card(QStringLiteral("版本"), version));
+            page_layout->setContentsMargins(4, 0, 4, 0);
+            page_layout->setSpacing(0);
+            page_layout->addWidget(make_setting_row(QStringLiteral("缓存路径"), cache_path, page));
+            auto* divider = new QFrame(page);
+            divider->setObjectName(QStringLiteral("settingDivider"));
+            divider->setFixedHeight(1);
+            page_layout->addWidget(divider);
+            page_layout->addWidget(make_setting_row(QStringLiteral("版本"), version, page));
             page_layout->addStretch();
         } else {
-            page = make_placeholder_page(category);
+            page = make_placeholder_page(category, settings_pages_);
         }
         settings_pages_->addWidget(page);
     }
+    navigation_layout->addStretch();
 
-    tab_scroller->setWidget(tab_content);
-    panel_layout->addWidget(tab_scroller);
-
-    auto* pages_scroller = new QScrollArea(panel);
-    pages_scroller->setObjectName(QStringLiteral("settingsPagesScroller"));
-    pages_scroller->setWidgetResizable(true);
-    pages_scroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    pages_scroller->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    pages_scroller->setWidget(settings_pages_);
-    panel_layout->addWidget(pages_scroller, 1);
+    auto* divider = new QFrame(panel);
+    divider->setObjectName(QStringLiteral("navigationDivider"));
+    divider->setFixedWidth(1);
+    body->addWidget(navigation);
+    body->addWidget(divider);
+    body->addWidget(settings_pages_, 1);
+    panel_layout->addLayout(body, 1);
 
     if (auto* first_button = category_group->button(0); first_button != nullptr) {
         first_button->setChecked(true);
@@ -344,6 +269,33 @@ QFrame* MainWindow::create_settings_panel(const QString& cache_path, const QStri
 void MainWindow::set_settings_visible(bool visible)
 {
     settings_panel_->setVisible(visible);
+    if (visible) {
+        settings_panel_->raise();
+        settings_button_->raise();
+    }
+}
+
+void MainWindow::update_overlay_geometry()
+{
+    if (centralWidget() == nullptr || settings_panel_ == nullptr || settings_button_ == nullptr) {
+        return;
+    }
+
+    const QSize area = centralWidget()->size();
+    const int panel_width = qBound(340, area.width() * 38 / 100, 460);
+    content_surface_->setGeometry(12, 12, area.width() - 24, area.height() - 24);
+    settings_panel_->setGeometry(0, 0, panel_width, area.height());
+    settings_button_->move(18, area.height() - settings_button_->height() - 18);
+    settings_button_->raise();
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    update_overlay_geometry();
 }
 
 } // namespace cfs::ui
+
+
+
