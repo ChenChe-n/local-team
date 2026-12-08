@@ -7,7 +7,7 @@
 #include <system_error>
 #include <utility>
 
-namespace cfs::config {
+namespace local_team::config {
 namespace {
 
 using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
@@ -402,4 +402,4 @@ std::expected<bool, StorageError> Store::erase_unlocked(std::string_view key)
     return sqlite3_changes64(database_) > 0;
 }
 
-} // namespace cfs::config
+} // namespace local_team::config

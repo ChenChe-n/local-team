@@ -12,7 +12,7 @@ extern "C" {
 #include <cstdint>
 #include <memory>
 
-namespace cfs::media {
+namespace local_team::media {
 namespace {
 
 constexpr int max_image_dimension = 16'384;
@@ -215,4 +215,4 @@ std::expected<QByteArray, QString> encode_png(const QImage& source)
     return QByteArray(reinterpret_cast<const char*>(packet->data), packet->size);
 }
 
-} // namespace cfs::media
+} // namespace local_team::media

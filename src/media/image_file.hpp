@@ -6,7 +6,7 @@
 
 #include <expected>
 
-namespace cfs::media {
+namespace local_team::media {
 
 /// @brief 使用 FFmpeg 解码图片文件。
 /// @param path 图片文件路径。
@@ -18,4 +18,4 @@ namespace cfs::media {
 /// @return PNG 文件内容，或可读错误信息。
 [[nodiscard]] std::expected<QByteArray, QString> encode_png(const QImage& image);
 
-} // namespace cfs::media
+} // namespace local_team::media

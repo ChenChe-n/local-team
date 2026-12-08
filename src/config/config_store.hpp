@@ -11,7 +11,7 @@
 
 struct sqlite3;
 
-namespace cfs::config {
+namespace local_team::config {
 
 /// @brief 数据库操作失败信息。
 struct StorageError final {
@@ -108,4 +108,4 @@ private:
     mutable std::mutex mutex_;
 };
 
-} // namespace cfs::config
+} // namespace local_team::config
