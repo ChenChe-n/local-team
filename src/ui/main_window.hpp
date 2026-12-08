@@ -8,39 +8,36 @@
 #include <cstddef>
 
 namespace cfs::config { class Store; }
-class QComboBox;
+class QDialog;
 class QFrame;
+class QLabel;
 class QPushButton;
 class QResizeEvent;
-class QSlider;
-class QLabel;
 class QStackedWidget;
 class QVBoxLayout;
+namespace fluent::basicinput { class Button; class ColorPicker; class Slider; }
 
 namespace cfs::ui {
 
-/// @brief 响应式主窗口，提供悬浮设置入口和左侧设置面板。
+/// @brief 响应式主窗口，提供 Fluent 风格设置侧栏。
 class MainWindow final : public QMainWindow {
 public:
     /// @brief 创建主窗口。
-    /// @param cache_path 应用缓存目录。
-    /// @param version 应用版本。
-    /// @param config_store 本地配置存储。
     explicit MainWindow(QString cache_path, QString version, cfs::config::Store& config_store, QWidget* parent = nullptr);
 
 protected:
-    /// @brief 调整覆盖面板和悬浮按钮的位置。
     void resizeEvent(QResizeEvent* event) override;
 
 private:
     struct ThemePalette final {
         QString id;
         QString name;
+        QString description;
         QColor background;
         QColor surface;
         QColor accent;
         QColor text;
-        int opacity{};
+        int transparency{};
     };
 
     [[nodiscard]] QFrame* create_settings_panel(QWidget* parent, const QString& cache_path, const QString& version);
@@ -50,23 +47,23 @@ private:
     void update_overlay_geometry();
     void load_theme_preferences();
     void apply_theme();
+    void apply_fluent_tokens();
     void persist_theme(const QString& key, const QString& value);
-    void select_theme(int index);
-    void choose_theme_color(std::size_t color_index);
+    void select_theme(std::size_t index);
+    void choose_theme_color(std::size_t color_index, QWidget* anchor);
     void update_theme_controls();
 
     cfs::config::Store& config_store_;
     std::array<ThemePalette, 4> themes_;
     std::size_t current_theme_{};
-    bool acrylic_enabled_{};
     QFrame* content_surface_{};
-    QPushButton* settings_button_{};
+    fluent::basicinput::Button* settings_button_{};
     QFrame* settings_panel_{};
     QStackedWidget* settings_pages_{};
-    QComboBox* theme_selector_{};
-    QSlider* opacity_slider_{};
+    fluent::basicinput::Slider* opacity_slider_{};
     QLabel* opacity_value_{};
-    std::array<QPushButton*, 4> color_buttons_{};
+    std::array<fluent::basicinput::Button*, 4> preset_buttons_{};
+    std::array<fluent::basicinput::Button*, 4> color_buttons_{};
 };
 
 } // namespace cfs::ui
