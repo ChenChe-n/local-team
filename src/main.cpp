@@ -33,7 +33,7 @@ int main(int argc, char* argv[])
     }
     [[maybe_unused]] auto config_store = std::move(*store_result);
 
-    cfs::ui::MainWindow window(cache_path, app.applicationVersion());
+    cfs::ui::MainWindow window(cache_path, app.applicationVersion(), *config_store);
     window.show();
 
     return app.exec();
