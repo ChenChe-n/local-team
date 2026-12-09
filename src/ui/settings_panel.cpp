@@ -1,5 +1,6 @@
 #include "settings_panel.hpp"
 
+#include "account_settings_page.hpp"
 #include "appearance_settings_page.hpp"
 #include "background_canvas.hpp"
 #include "floating_gear_button.hpp"
@@ -99,7 +100,7 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     auto* body = new QHBoxLayout;
     body->setContentsMargins(0, 0, 0, 0);
     body->setSpacing(14);
-    constexpr std::array categories{"常规", "外观", "视频", "音频", "网络", "好友", "存储", "关于"};
+    constexpr std::array categories{"常规", "外观", "视频", "音频", "网络", "好友", "存储", "关于", "账号"};
     auto* navigation = new QWidget(this);
     navigation->setFixedWidth(116);
     auto* navigation_scroll = new QScrollArea(this);
@@ -115,6 +116,7 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     auto* category_group = new QButtonGroup(this);
     category_group->setExclusive(true);
     auto* settings_pages = new QStackedWidget(this);
+    auto* account_page = new AccountSettingsPage(preferences, settings_pages);
     auto* appearance = new AppearanceSettingsPage(preferences, background_canvas,
         settings_button, *root, *this,
         [&](const QColor& text, const QColor& accent, const QColor& hover,
@@ -156,6 +158,8 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
             page_layout->addStretch();
         } else if (index == 1) {
             page = appearance->create_theme_page(settings_pages);
+        } else if (index == 8) {
+            page = account_page;
         } else {
             page = make_placeholder_page(category, settings_pages);
         }
@@ -182,7 +186,10 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
         first_button->setChecked(true);
     }
     connect(category_group, &QButtonGroup::idClicked, settings_pages,
-        [settings_pages](int index) { settings_pages->setCurrentIndex(index); });
+        [settings_pages, account_page](int index) {
+            settings_pages->setCurrentIndex(index);
+            if (index == 8) account_page->initialize();
+        });
 }
 
 } // namespace local_team::ui

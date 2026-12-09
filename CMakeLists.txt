@@ -35,6 +35,7 @@ set(LOCAL_TEAM_SOURCES
     src/config/config_store.cpp
     src/media/image_file.cpp
     src/settings/preferences_service.cpp
+    src/ui/account_settings_page.cpp
     src/ui/appearance_settings_page.cpp
     src/ui/background_canvas.cpp
     src/ui/floating_gear_button.cpp
@@ -61,6 +62,10 @@ target_link_libraries(local-team PRIVATE
     unofficial::sqlite3::sqlite3
     ${FFMPEG_LIBRARIES}
 )
+
+if(WIN32)
+    target_link_libraries(local-team PRIVATE Crypt32)
+endif()
 
 if(WIN32)
     add_custom_command(TARGET local-team POST_BUILD

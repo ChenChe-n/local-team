@@ -25,7 +25,7 @@ private:
     void update_label_colors();
 
     QWidget* root_widget_{};
-    std::array<QPushButton*, 8> category_buttons_{};
+    std::array<QPushButton*, 9> category_buttons_{};
     QColor theme_text_{QStringLiteral("#242424")};
     QColor theme_secondary_text_{QStringLiteral("#424242")};
     QColor theme_accent_{QStringLiteral("#0F6CBD")};
