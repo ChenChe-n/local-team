@@ -348,7 +348,7 @@ void AppearanceSettingsPage::apply_theme()
     }
     const QColor caption_text = theme.accent.lightness() > 155
         ? QColor(QStringLiteral("#202020")) : QColor(Qt::white);
-    static_cast<MainWindow*>(root_.window())->set_theme_colors(theme.accent, caption_text);
+    static_cast<MainWindow*>(root_.window())->set_window_controls_theme(theme.accent, caption_text);
     update_theme_controls();
     if (theme_changed_) theme_changed_(theme.text, theme.accent, theme.hover, theme.selected, theme.divider, theme.secondary_text);
 }

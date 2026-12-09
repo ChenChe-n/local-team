@@ -3,12 +3,13 @@
 #include "background_canvas.hpp"
 #include "floating_gear_button.hpp"
 #include "settings_panel.hpp"
-#include "window_title_bar.hpp"
+#include "window_controls.hpp"
 
 #include <QEvent>
 #include <QFrame>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QWidget>
 
 #ifdef Q_OS_WIN
@@ -45,7 +46,7 @@ MainWindow::MainWindow(QString cache_path, QString version,
     settings_button_->setToolTip(QStringLiteral("设置"));
     settings_button_->setAccessibleName(QStringLiteral("设置"));
 #ifdef Q_OS_WIN
-    title_bar_ = new WindowTitleBar(*this, root);
+    window_controls_ = new WindowControls(*this, root);
 #endif
     settings_panel_ = new SettingsPanel(preferences, *background_canvas_,
         *settings_button_, root, std::move(cache_path), std::move(version), root);
@@ -62,7 +63,7 @@ void MainWindow::set_settings_visible(bool visible)
     settings_panel_->setVisible(visible);
     if (visible) settings_panel_->raise();
 #ifdef Q_OS_WIN
-    if (title_bar_ != nullptr) title_bar_->raise();
+    if (window_controls_ != nullptr) window_controls_->raise();
 #endif
     settings_button_->raise();
 }
@@ -72,19 +73,14 @@ void MainWindow::update_overlay_geometry()
     if (centralWidget() == nullptr || settings_panel_ == nullptr || settings_button_ == nullptr) return;
     const QSize area = centralWidget()->size();
     const int panel_width = area.width() < 800 ? area.width() : qMin(area.width() * 48 / 100, 560);
-    int title_bar_height = 0;
-#ifdef Q_OS_WIN
-    if (title_bar_ != nullptr) title_bar_height = title_bar_->height();
-#endif
-    const QRect content_rect(0, title_bar_height, area.width(), area.height() - title_bar_height);
-    background_canvas_->setGeometry(content_rect);
+    background_canvas_->setGeometry(centralWidget()->rect());
     background_canvas_->lower();
-    content_surface_->setGeometry(12, title_bar_height + 12, area.width() - 24, area.height() - title_bar_height - 24);
-    settings_panel_->setGeometry(0, title_bar_height, panel_width, area.height() - title_bar_height);
+    content_surface_->setGeometry(12, 12, area.width() - 24, area.height() - 24);
+    settings_panel_->setGeometry(0, 0, panel_width, area.height());
 #ifdef Q_OS_WIN
-    if (title_bar_ != nullptr) {
-        title_bar_->setGeometry(0, 0, area.width(), title_bar_height);
-        title_bar_->raise();
+    if (window_controls_ != nullptr) {
+        window_controls_->move(area.width() - window_controls_->width() - 12, 12);
+        window_controls_->raise();
     }
 #endif
     settings_button_->move(18, area.height() - settings_button_->height() - 18);
@@ -97,20 +93,35 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     update_overlay_geometry();
 }
 
-void MainWindow::changeEvent(QEvent* event)
+void MainWindow::showEvent(QShowEvent* event)
 {
-    QMainWindow::changeEvent(event);
+    QMainWindow::showEvent(event);
 #ifdef Q_OS_WIN
-    if (event->type() == QEvent::WindowStateChange && title_bar_ != nullptr) {
-        title_bar_->set_maximized(isMaximized());
+    const HWND window = reinterpret_cast<HWND>(winId());
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    const LONG_PTR resize_styles = static_cast<LONG_PTR>(WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    if ((style & resize_styles) != resize_styles) {
+        SetWindowLongPtrW(window, GWL_STYLE, style | resize_styles);
+        SetWindowPos(window, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 #endif
 }
 
-void MainWindow::set_theme_colors(const QColor& accent, const QColor& foreground)
+void MainWindow::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+#ifdef Q_OS_WIN
+    if (event->type() == QEvent::WindowStateChange && window_controls_ != nullptr) {
+        window_controls_->set_maximized(isMaximized());
+    }
+#endif
+}
+
+void MainWindow::set_window_controls_theme(const QColor& accent, const QColor& foreground)
 {
 #ifdef Q_OS_WIN
-    if (title_bar_ != nullptr) title_bar_->set_theme(accent, foreground);
+    if (window_controls_ != nullptr) window_controls_->set_theme(accent, foreground);
 #else
     Q_UNUSED(accent);
     Q_UNUSED(foreground);
@@ -123,23 +134,28 @@ bool MainWindow::nativeEvent(const QByteArray& event_type, void* message, qintpt
     Q_UNUSED(event_type);
     const auto* native_message = static_cast<MSG*>(message);
     if (native_message != nullptr && native_message->message == WM_NCHITTEST && !isMaximized()) {
-        const QPoint position = mapFromGlobal(QPoint(GET_X_LPARAM(native_message->lParam),
-            GET_Y_LPARAM(native_message->lParam)));
-        constexpr int resize_border = 6;
-        const bool left = position.x() < resize_border;
-        const bool right = position.x() >= width() - resize_border;
-        const bool top = position.y() < resize_border;
-        const bool bottom = position.y() >= height() - resize_border;
-        if (top && left) *result = HTTOPLEFT;
-        else if (top && right) *result = HTTOPRIGHT;
-        else if (bottom && left) *result = HTBOTTOMLEFT;
-        else if (bottom && right) *result = HTBOTTOMRIGHT;
-        else if (left) *result = HTLEFT;
-        else if (right) *result = HTRIGHT;
-        else if (top) *result = HTTOP;
-        else if (bottom) *result = HTBOTTOM;
-        else return QMainWindow::nativeEvent(event_type, message, result);
-        return true;
+        const HWND window = reinterpret_cast<HWND>(winId());
+        RECT bounds{};
+        if (GetWindowRect(window, &bounds) != 0) {
+            const int x = GET_X_LPARAM(native_message->lParam);
+            const int y = GET_Y_LPARAM(native_message->lParam);
+            const int resize_x = qMax(6, GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER));
+            const int resize_y = qMax(6, GetSystemMetrics(SM_CYSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER));
+            const bool left = x < bounds.left + resize_x;
+            const bool right = x >= bounds.right - resize_x;
+            const bool top = y < bounds.top + resize_y;
+            const bool bottom = y >= bounds.bottom - resize_y;
+            if (top && left) *result = HTTOPLEFT;
+            else if (top && right) *result = HTTOPRIGHT;
+            else if (bottom && left) *result = HTBOTTOMLEFT;
+            else if (bottom && right) *result = HTBOTTOMRIGHT;
+            else if (left) *result = HTLEFT;
+            else if (right) *result = HTRIGHT;
+            else if (top) *result = HTTOP;
+            else if (bottom) *result = HTBOTTOM;
+            else return QMainWindow::nativeEvent(event_type, message, result);
+            return true;
+        }
     }
 #endif
     return QMainWindow::nativeEvent(event_type, message, result);

@@ -40,7 +40,7 @@ set(LOCAL_TEAM_SOURCES
     src/ui/floating_gear_button.cpp
     src/ui/main_window.cpp
     src/ui/settings_panel.cpp
-    src/ui/window_title_bar.cpp
+    src/ui/window_controls.cpp
 )
 
 if(WIN32)
