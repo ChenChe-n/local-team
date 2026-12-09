@@ -37,7 +37,6 @@ private:
     struct ThemePalette final {
         QString id;
         QString name;
-        QString description;
         QColor background;
         QColor surface;
         QColor accent;
@@ -67,15 +66,15 @@ private:
     QWidget& root_;
     QFrame& settings_panel_;
     std::function<void(const QColor&, const QColor&, const QColor&, const QColor&, const QColor&, const QColor&)> theme_changed_;
-    std::array<ThemePalette, 4> themes_;
+    std::array<ThemePalette, 8> themes_;
     std::size_t current_theme_{};
     QLabel* background_status_{};
-    QLabel* contrast_status_{};
+    QWidget* custom_colors_section_{};
     QPushButton* choose_image_button_{};
     QPushButton* clear_image_button_{};
     fluent::basicinput::Slider* opacity_slider_{};
     QLabel* opacity_value_{};
-    std::array<QPushButton*, 4> preset_buttons_{};
+    std::array<QPushButton*, 8> preset_buttons_{};
     std::array<QPushButton*, 8> color_buttons_{};
 };
 

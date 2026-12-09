@@ -1,8 +1,10 @@
 #include "background_canvas.hpp"
 
 #include <QImage>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPixmap>
+#include <QRadialGradient>
 
 #include <algorithm>
 #include <utility>
@@ -20,7 +22,7 @@ void BackgroundCanvas::set_image(QImage image)
     update();
 }
 
-void BackgroundCanvas::set_theme_color(const QColor& background)
+void BackgroundCanvas::set_theme_color(const QColor& background, const QColor& accent)
 {
     const int hue = background.hslHue() < 0 ? 0 : background.hslHue();
     const int saturation = (std::min)(background.hslSaturation(), 34);
@@ -28,6 +30,7 @@ void BackgroundCanvas::set_theme_color(const QColor& background)
     first_ = QColor::fromHsl(hue, saturation, lightness);
     const int offset = lightness < 128 ? 4 : -4;
     second_ = QColor::fromHsl(hue, saturation, std::clamp(lightness + offset, 0, 255));
+    accent_ = accent;
     update();
 }
 
@@ -44,12 +47,18 @@ void BackgroundCanvas::paintEvent(QPaintEvent*)
         return;
     }
 
-    constexpr int tile = 56;
-    for (int y = 0; y < height(); y += tile) {
-        for (int x = 0; x < width(); x += tile) {
-            painter.fillRect(QRect(x, y, tile, tile), ((x / tile + y / tile) % 2) ? second_ : first_);
-        }
-    }
+    QLinearGradient base(rect().topLeft(), rect().bottomRight());
+    base.setColorAt(0.0, first_);
+    base.setColorAt(1.0, second_);
+    painter.fillRect(rect(), base);
+
+    QColor glow(accent_);
+    glow.setAlpha(18);
+    QRadialGradient upper_glow(QPointF(width() * 0.86, height() * 0.18), width() * 0.72);
+    upper_glow.setColorAt(0.0, glow);
+    glow.setAlpha(0);
+    upper_glow.setColorAt(1.0, glow);
+    painter.fillRect(rect(), upper_glow);
 }
 
 } // namespace local_team::ui

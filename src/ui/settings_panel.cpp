@@ -8,6 +8,7 @@
 #include <QButtonGroup>
 #include <QColor>
 #include <QFrame>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -79,12 +80,12 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     setAttribute(Qt::WA_StyledBackground);
 
     auto* panel_layout = new QVBoxLayout(this);
-    panel_layout->setContentsMargins(24, 22, 22, 20);
-    panel_layout->setSpacing(18);
+    panel_layout->setContentsMargins(28, 24, 24, 22);
+    panel_layout->setSpacing(20);
     auto* heading_row = new QHBoxLayout;
     auto* heading = new QLabel(QStringLiteral("设置"), this);
     heading->setObjectName(QStringLiteral("settingsHeading"));
-    auto* subtitle = new QLabel(QStringLiteral("Local Team 偏好与个性化"), this);
+    auto* subtitle = new QLabel(QStringLiteral("偏好设置"), this);
     subtitle->setObjectName(QStringLiteral("settingsSubtitle"));
     auto* heading_stack = new QVBoxLayout;
     heading_stack->setSpacing(2);
@@ -99,7 +100,7 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     body->setSpacing(14);
     constexpr std::array categories{"常规", "外观", "视频", "音频", "网络", "好友", "存储", "关于"};
     auto* navigation = new QWidget(this);
-    navigation->setFixedWidth(104);
+    navigation->setFixedWidth(116);
     auto* navigation_scroll = new QScrollArea(this);
     navigation_scroll->setObjectName(QStringLiteral("settingsNavigation"));
     navigation_scroll->setWidgetResizable(true);
@@ -131,7 +132,8 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
         auto* button = new QPushButton(category, navigation);
         button->setObjectName(QStringLiteral("categoryTab"));
         button->setCheckable(true);
-        button->setMinimumHeight(38);
+        button->setMinimumHeight(42);
+        button->setFont(QFont(QStringLiteral("Segoe UI"), 11, QFont::Medium));
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         category_buttons_[index] = button;
         apply_category_style(button, theme_text_, theme_accent_, theme_hover_, theme_selected_, theme_divider_);
