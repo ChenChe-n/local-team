@@ -1,0 +1,48 @@
+name: Publish discovery container
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/discovery-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/chenche-n/local-team-server:edge
+            ghcr.io/chenche-n/local-team-server:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/ChenChe-n/local-team
+          cache-from: type=gha,scope=local-team-server
+          cache-to: type=gha,mode=max,scope=local-team-server

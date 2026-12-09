@@ -1,10 +1,10 @@
 # 公共发现服务
 
-Compose 编排直接从 GitHub `main` 分支的 `server/` 目录获取 Dockerfile 和服务源码，不需要先克隆仓库。将本文件导入支持 Compose Git 构建上下文的部署界面即可构建并启动；也可在本地运行：
+服务端镜像由 GitHub Actions 自动构建并发布到 `ghcr.io/chenche-n/local-team-server:edge`，支持 `linux/amd64` 和 `linux/arm64`。部署端只需从 GHCR 拉取镜像，不需要 Git、Buildx 或本地构建插件。首次发布后，请在 GitHub 仓库的 **Packages → local-team-server → Package settings** 中将镜像可见性设为 **Public**，这样部署端无需 GHCR 登录即可拉取。之后在 Docker 编排管理界面导入下面的 Compose 文件地址即可部署：
 
-```powershell
-docker compose -f server/compose.yaml up --build -d
-```
+`https://raw.githubusercontent.com/ChenChe-n/local-team/main/server/compose.yaml`
+
+`pull_policy: always` 会在部署时检查并拉取最新 `edge` 镜像。
 
 服务使用 Node.js 提供纯 HTTP 接口，监听容器内 `8080` 端口。账号、好友和 IP 数据只保存在内存中，服务重启或心跳超时后会清空。
 
