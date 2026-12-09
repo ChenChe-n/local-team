@@ -1,5 +1,0 @@
-<RCC>
-  <qresource prefix="/icons">
-    <file alias="settings-gear.png">icons/settings-gear.png</file>
-  </qresource>
-</RCC>

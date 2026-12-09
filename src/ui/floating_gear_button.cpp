@@ -13,9 +13,9 @@ FloatingGearButton::FloatingGearButton(QWidget* parent) : QPushButton(parent)
     setAttribute(Qt::WA_Hover);
 }
 
-void FloatingGearButton::set_appearance(QPixmap icon, QColor accent)
+void FloatingGearButton::set_accent(QColor accent)
 {
-    icon_ = std::move(icon);
+    if (accent_ == accent) return;
     accent_ = std::move(accent);
     update();
 }
@@ -30,36 +30,22 @@ void FloatingGearButton::paintEvent(QPaintEvent*)
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
     painter.drawEllipse(rect().adjusted(0, 0, -1, -1));
-    if (hasFocus()) {
-        const QColor focus_color = fill.lightness() > 150 ? QColor(QStringLiteral("#202020")) : QColor(Qt::white);
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(focus_color, 2));
-        painter.drawEllipse(rect().adjusted(3, 3, -4, -4));
-    }
-    constexpr int icon_extent = 24;
-    const QRect target((width() - icon_extent) / 2, (height() - icon_extent) / 2,
-        icon_extent, icon_extent);
-    if (!icon_.isNull()) {
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawPixmap(target, icon_);
-        return;
-    }
 
     painter.save();
     painter.translate(rect().center());
     painter.setPen(Qt::NoPen);
-    painter.setBrush(Qt::white);
-    QPainterPath gear;
-    gear.addEllipse(QRectF(-7, -7, 14, 14));
+    painter.setBrush(fill.lightness() > 155 ? QColor(QStringLiteral("#202020")) : QColor(Qt::white));
     for (int tooth = 0; tooth < 8; ++tooth) {
         painter.save();
         painter.rotate(tooth * 45.0);
-        gear.addRoundedRect(QRectF(-2.1, -11, 4.2, 6), 1.0, 1.0);
+        painter.drawRoundedRect(QRectF(-2.5, -12.5, 5.0, 6.5), 1.0, 1.0);
         painter.restore();
     }
+    QPainterPath gear;
+    gear.addEllipse(QRectF(-8.2, -8.2, 16.4, 16.4));
     painter.drawPath(gear);
-    painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
-    painter.drawEllipse(QRectF(-3.2, -3.2, 6.4, 6.4));
+    painter.setBrush(fill);
+    painter.drawEllipse(QRectF(-3.6, -3.6, 7.2, 7.2));
     painter.restore();
 }
 

@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 #include <array>
 #include <cstddef>
@@ -56,6 +57,7 @@ private:
     void select_theme(std::size_t index);
     void choose_theme_color(std::size_t color_index, QWidget* anchor);
     void update_theme_controls();
+    void save_pending_color_preference();
     void choose_background_image();
     void clear_background_image();
     [[nodiscard]] bool persist_background(const QString& path);
@@ -76,6 +78,12 @@ private:
     QLabel* opacity_value_{};
     std::array<QPushButton*, 8> preset_buttons_{};
     std::array<QPushButton*, 8> color_buttons_{};
+    QTimer theme_apply_timer_;
+    QTimer preference_save_timer_;
+    QString pending_color_key_;
+    QString pending_color_value_;
+    QColor applied_background_;
+    QColor applied_accent_;
 };
 
 } // namespace local_team::ui

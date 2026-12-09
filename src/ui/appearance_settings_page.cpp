@@ -2,6 +2,7 @@
 
 #include "background_canvas.hpp"
 #include "floating_gear_button.hpp"
+#include "main_window.hpp"
 #include "../media/image_file.hpp"
 #include "../settings/preferences_service.hpp"
 
@@ -27,6 +28,7 @@
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QVBoxLayout>
+#include <QTimer>
 #include <QUuid>
 
 #include <algorithm>
@@ -87,6 +89,13 @@ AppearanceSettingsPage::AppearanceSettingsPage(settings::PreferencesService& pre
           {QStringLiteral("custom"), QStringLiteral("自定义"), QColor(QStringLiteral("#F3F2F1")), QColor(QStringLiteral("#FFFFFF")), QColor(QStringLiteral("#0F6CBD")), QColor(QStringLiteral("#242424")), QColor(QStringLiteral("#424242")), QColor(QStringLiteral("#D1D1D1")), QColor(QStringLiteral("#F0F0F0")), QColor(QStringLiteral("#EBF3FC")), 8}
       }}
 {
+    theme_apply_timer_.setSingleShot(true);
+    theme_apply_timer_.setInterval(16);
+    connect(&theme_apply_timer_, &QTimer::timeout, this, &AppearanceSettingsPage::apply_theme);
+    preference_save_timer_.setSingleShot(true);
+    preference_save_timer_.setInterval(250);
+    connect(&preference_save_timer_, &QTimer::timeout,
+        this, &AppearanceSettingsPage::save_pending_color_preference);
     load_theme_preferences();
 }
 
@@ -315,23 +324,7 @@ void AppearanceSettingsPage::apply_theme()
         QPushButton#themeColorButton:hover { background: %11; }
         QPushButton#themeColorButton:focus { border: 2px solid %8; }
     )").arg(theme.text.name(), rgba(background), rgba(divider), rgba(panel), rgba(divider), theme.secondary_text.name(), rgba(background), theme.accent.name(), theme.accent.lighter(112).name(), theme.accent.darker(112).name(), rgba(hover), rgba(theme.selected)));
-    const int icon_luminance = theme.accent.lightness();
-    const QColor icon_color = icon_luminance > 150 ? QColor(QStringLiteral("#202020")) : QColor(Qt::white);
-    QImage source_icon(QStringLiteral(":/icons/settings-gear.png"));
-    if (!source_icon.isNull()) {
-        source_icon = source_icon.convertToFormat(QImage::Format_ARGB32);
-        for (int y = 0; y < source_icon.height(); ++y) {
-            auto* pixels = reinterpret_cast<QRgb*>(source_icon.scanLine(y));
-            for (int x = 0; x < source_icon.width(); ++x) {
-                const int alpha = qAlpha(pixels[x]);
-                pixels[x] = qRgba(icon_color.red(), icon_color.green(), icon_color.blue(), alpha);
-            }
-        }
-        settings_button_.set_appearance(
-            QPixmap::fromImage(source_icon), theme.accent);
-    } else {
-        settings_button_.set_appearance({}, theme.accent);
-    }
+    settings_button_.set_accent(theme.accent);
     settings_button_.setStyleSheet(QStringLiteral("QPushButton { background: transparent; border: none; padding: 0; }"));
     const QString button_style = QStringLiteral(R"(
         QPushButton { background-color: %5; color: %1; border: 1px solid %4;
@@ -348,7 +341,14 @@ void AppearanceSettingsPage::apply_theme()
     settings_panel_.setStyleSheet(QStringLiteral(
         "QFrame#settingsPanel { background-color: %1; color: %2; border: none; border-right: 1px solid %3; }")
         .arg(rgba(panel), theme.text.name(), rgba(divider)));
-    background_canvas_.set_theme_color(theme.background, theme.accent);
+    if (applied_background_ != theme.background || applied_accent_ != theme.accent) {
+        background_canvas_.set_theme_color(theme.background, theme.accent);
+        applied_background_ = theme.background;
+        applied_accent_ = theme.accent;
+    }
+    const QColor caption_text = theme.accent.lightness() > 155
+        ? QColor(QStringLiteral("#202020")) : QColor(Qt::white);
+    static_cast<MainWindow*>(root_.window())->set_theme_colors(theme.accent, caption_text);
     update_theme_controls();
     if (theme_changed_) theme_changed_(theme.text, theme.accent, theme.hover, theme.selected, theme.divider, theme.secondary_text);
 }
@@ -442,6 +442,8 @@ void AppearanceSettingsPage::choose_theme_color(std::size_t color_index, QWidget
 
     auto* dialog = new QDialog(&settings_panel_, Qt::Popup | Qt::FramelessWindowHint);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QObject::destroyed, this,
+        [this] { save_pending_color_preference(); });
     dialog->setMinimumWidth(320);
     auto* layout = new QVBoxLayout(dialog);
     layout->setContentsMargins(16, 16, 16, 16);
@@ -460,9 +462,11 @@ void AppearanceSettingsPage::choose_theme_color(std::size_t color_index, QWidget
                 &active_theme.background, &active_theme.surface, &active_theme.accent, &active_theme.text,
                 &active_theme.secondary_text, &active_theme.divider, &active_theme.hover, &active_theme.selected};
             *active_colors[color_index] = color;
-            persist_theme(QStringLiteral("ui.theme.%1.%2").arg(active_theme.id, QString::fromUtf8(keys[color_index])),
-                color.name(QColor::HexRgb));
-            apply_theme();
+            pending_color_key_ = QStringLiteral("ui.theme.%1.%2")
+                .arg(active_theme.id, QString::fromUtf8(keys[color_index]));
+            pending_color_value_ = color.name(QColor::HexRgb);
+            if (!theme_apply_timer_.isActive()) theme_apply_timer_.start();
+            preference_save_timer_.start();
         });
     dialog->adjustSize();
     const QSize popup_size = dialog->sizeHint().expandedTo(dialog->minimumSize());
@@ -483,13 +487,24 @@ void AppearanceSettingsPage::choose_theme_color(std::size_t color_index, QWidget
     dialog->show();
 }
 
+void AppearanceSettingsPage::save_pending_color_preference()
+{
+    preference_save_timer_.stop();
+    if (pending_color_key_.isEmpty()) return;
+    persist_theme(pending_color_key_, pending_color_value_);
+    pending_color_key_.clear();
+    pending_color_value_.clear();
+}
+
 void AppearanceSettingsPage::update_theme_controls()
 {
     for (std::size_t i = 0; i < preset_buttons_.size(); ++i) {
         if (preset_buttons_[i] != nullptr) {
             const auto& theme = themes_[i];
             preset_buttons_[i]->setText(theme.name);
-            preset_buttons_[i]->setIcon(palette_icon(theme.background, theme.surface, theme.accent, theme.text));
+            if (i == themes_.size() - 1) {
+                preset_buttons_[i]->setIcon(palette_icon(theme.background, theme.surface, theme.accent, theme.text));
+            }
             const QSignalBlocker blocker(preset_buttons_[i]);
             preset_buttons_[i]->setChecked(i == current_theme_);
         }
