@@ -9,6 +9,8 @@
 
 namespace local_team::settings { class PreferencesService; }
 namespace local_team::ui {
+inline constexpr int settings_panel_width = 560;
+
 class BackgroundCanvas;
 class FloatingGearButton;
 

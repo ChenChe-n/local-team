@@ -77,6 +77,7 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
 {
     root_widget_ = root;
     setObjectName(QStringLiteral("settingsPanel"));
+    setFixedWidth(settings_panel_width);
     setAttribute(Qt::WA_StyledBackground);
 
     auto* panel_layout = new QVBoxLayout(this);
