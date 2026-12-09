@@ -13,6 +13,7 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSizePolicy>
@@ -152,7 +153,28 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences, network:
             auto* page_layout = new QVBoxLayout(page);
             page_layout->setContentsMargins(0, 2, 0, 0);
             page_layout->setSpacing(0);
-            page_layout->addWidget(make_setting_row(QStringLiteral("缓存路径"), cache_path, page));
+            auto* server_row = new QWidget(page);
+            auto* server_layout = new QVBoxLayout(server_row);
+            server_layout->setContentsMargins(0, 10, 0, 10);
+            server_layout->setSpacing(5);
+            auto* server_label = new QLabel(QStringLiteral("公共服务器"), server_row);
+            server_label->setObjectName(QStringLiteral("settingTitle"));
+            auto* server_address = new QLineEdit(server_row);
+            server_address->setObjectName(QStringLiteral("publicServerAddress"));
+            server_address->setPlaceholderText(QStringLiteral("https://example.com"));
+            server_address->setClearButtonEnabled(true);
+            const auto configured_server = preferences.get("network.public_server");
+            if (configured_server && *configured_server) {
+                server_address->setText(QString::fromUtf8((**configured_server).c_str()));
+            }
+            QObject::connect(server_address, &QLineEdit::editingFinished, server_address,
+                [&preferences, server_address] {
+                    const std::string value = server_address->text().trimmed().toStdString();
+                    (void)preferences.set("network.public_server", value);
+                });
+            server_layout->addWidget(server_label);
+            server_layout->addWidget(server_address);
+            page_layout->addWidget(server_row);
             auto* divider = new QFrame(page);
             divider->setObjectName(QStringLiteral("settingDivider"));
             divider->setFixedHeight(1);

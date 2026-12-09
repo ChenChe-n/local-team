@@ -1,0 +1,13 @@
+services:
+  discovery:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: 8443
+      HOST: 0.0.0.0
+      TLS_CERT_FILE: /run/certs/fullchain.pem
+      TLS_KEY_FILE: /run/certs/privkey.pem
+    ports:
+      - "443:8443"
+    volumes:
+      - "${TLS_DIR:-./certs}:/run/certs:ro"

@@ -12,6 +12,7 @@
 #include "config/config_store.hpp"
 #include "settings/preferences_service.hpp"
 #include "network/friends_service.hpp"
+#include "network/public_server_service.hpp"
 #include "ui/main_window.hpp"
 
 namespace {
@@ -95,9 +96,11 @@ int main(int argc, char* argv[])
     auto config_store = std::move(*store_result);
     local_team::settings::PreferencesService preferences(*config_store);
     local_team::network::FriendsService friends(preferences, *config_store);
+    local_team::network::PublicServerService public_server(preferences, friends);
 
     local_team::ui::MainWindow window(profile_directory, cache_path,
         app.applicationVersion(), preferences, friends);
+    (void)public_server.start();
     window.show();
 
     return app.exec();

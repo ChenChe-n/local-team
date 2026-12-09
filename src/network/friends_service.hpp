@@ -27,6 +27,7 @@ struct FriendView final {
     Presence presence{Presence::unknown};
     std::int64_t duration_seconds{};
     std::vector<std::string> operations;
+    std::vector<std::string> addresses;
 };
 
 /// @brief 通过已签名的 UDP 多播心跳发现好友并维护在线状态。

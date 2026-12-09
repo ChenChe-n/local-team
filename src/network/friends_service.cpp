@@ -385,12 +385,29 @@ std::expected<std::vector<FriendView>, std::string> FriendsService::friends() co
     const auto records = store_.list_friends();
     if (!records) return std::unexpected(records.error().message);
     const auto now = unix_seconds();
+    std::unordered_map<std::string, std::vector<std::string>> cached_addresses;
+    const auto endpoint_value = preferences_.get("network.friend_endpoints");
+    if (endpoint_value && *endpoint_value) {
+        const QByteArray json((**endpoint_value).data(), static_cast<qsizetype>((**endpoint_value).size()));
+        const auto document = QJsonDocument::fromJson(json);
+        if (document.isObject()) {
+            const auto object = document.object();
+            for (const auto& record : *records) {
+                for (const auto& address : object.value(QString::fromStdString(record.id)).toArray()) {
+                    if (address.isString()) cached_addresses[record.id].push_back(address.toString().toStdString());
+                }
+            }
+        }
+    }
     std::vector<FriendView> result;
     result.reserve(records->size());
     std::lock_guard lock(operations_mutex_);
     for (const auto& record : *records) {
         FriendView view;
         view.record = record;
+        if (const auto addresses = cached_addresses.find(record.id); addresses != cached_addresses.end()) {
+            view.addresses = addresses->second;
+        }
         if (!record.confirmed_at) {
             view.presence = Presence::unknown;
             view.duration_seconds = std::max<std::int64_t>(0, now - record.added_at);

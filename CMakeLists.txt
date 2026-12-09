@@ -35,6 +35,8 @@ set(LOCAL_TEAM_SOURCES
     src/config/config_store.cpp
     src/media/image_file.cpp
     src/network/friends_service.cpp
+    src/network/interface_addresses.cpp
+    src/network/public_server_service.cpp
     src/settings/preferences_service.cpp
     src/ui/account_settings_page.cpp
     src/ui/appearance_settings_page.cpp
@@ -66,7 +68,7 @@ target_link_libraries(local-team PRIVATE
 )
 
 if(WIN32)
-    target_link_libraries(local-team PRIVATE iphlpapi)
+    target_link_libraries(local-team PRIVATE iphlpapi crypt32)
 endif()
 
 if(WIN32)
