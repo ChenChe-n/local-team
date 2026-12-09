@@ -5,7 +5,6 @@
 
 class QLabel;
 class QLineEdit;
-class QPlainTextEdit;
 class QPushButton;
 
 namespace local_team::settings { class PreferencesService; }
@@ -25,7 +24,7 @@ private:
     void choose_avatar();
     void begin_nickname_edit();
     void save_nickname();
-    void copy_public_key();
+    void copy_account_id();
     void confirm_reset_identity();
     void set_status(QString message);
     void update_avatar(const QString& path);
@@ -34,9 +33,9 @@ private:
     QPushButton* avatar_button_{};
     QPushButton* nickname_button_{};
     QLineEdit* nickname_editor_{};
-    QPlainTextEdit* public_key_view_{};
+    QLabel* account_id_label_{};
     QLabel* status_label_{};
-    QPushButton* copy_key_button_{};
+    QPushButton* copy_id_button_{};
     QPushButton* reset_identity_button_{};
     QString avatar_path_;
     bool initialized_{};

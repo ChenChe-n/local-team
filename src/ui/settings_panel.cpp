@@ -211,7 +211,7 @@ void local_team::ui::SettingsPanel::update_label_colors()
     for (auto* label : labels) {
         const QString name = label->objectName();
         if (name == QStringLiteral("settingsHeading") || name == QStringLiteral("sectionHeading") ||
-            name == QStringLiteral("settingTitle")) {
+            name == QStringLiteral("settingTitle") || name == QStringLiteral("accountId")) {
             label->setStyleSheet(QStringLiteral("color: %1;").arg(theme_text_.name()));
         } else if (name == QStringLiteral("settingsSubtitle") || name == QStringLiteral("sectionHint") ||
             name == QStringLiteral("settingValue") || name == QStringLiteral("settingsPlaceholder")) {

@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
@@ -26,7 +27,6 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPlainTextEdit>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSaveFile>
@@ -34,6 +34,7 @@
 #include <QUuid>
 #include <QVBoxLayout>
 
+#include <array>
 #include <expected>
 #include <memory>
 #include <string>
@@ -55,6 +56,7 @@ using KeyPtr = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 struct ProtectedKeyPair final {
     QString public_key;
     QByteArray protected_private_key;
+    QString account_id;
 };
 
 [[nodiscard]] std::expected<QByteArray, QString> bio_contents(BIO* bio)
@@ -62,7 +64,7 @@ struct ProtectedKeyPair final {
     char* data = nullptr;
     const long size = BIO_get_mem_data(bio, &data);
     if (size <= 0 || data == nullptr) {
-        return std::unexpected(QStringLiteral("无法导出账号密钥。"));
+        return std::unexpected(QStringLiteral("密钥导出失败"));
     }
     return QByteArray(data, static_cast<qsizetype>(size));
 }
@@ -79,7 +81,7 @@ void cleanse_bio(BIO* bio)
 {
 #ifdef Q_OS_WIN
     if (private_key.isEmpty() || private_key.size() > static_cast<qsizetype>(MAXDWORD)) {
-        return std::unexpected(QStringLiteral("私钥数据无效。"));
+        return std::unexpected(QStringLiteral("私钥无效"));
     }
     DATA_BLOB input{};
     input.cbData = static_cast<DWORD>(private_key.size());
@@ -87,7 +89,7 @@ void cleanse_bio(BIO* bio)
     DATA_BLOB output{};
     if (CryptProtectData(&input, L"Local Team RSA-4096 private key", nullptr, nullptr, nullptr,
             CRYPTPROTECT_UI_FORBIDDEN, &output) == 0) {
-        return std::unexpected(QStringLiteral("Windows 无法安全保存私钥（错误 %1）。").arg(GetLastError()));
+        return std::unexpected(QStringLiteral("私钥安全保存失败"));
     }
     QByteArray protected_data(reinterpret_cast<const char*>(output.pbData),
         static_cast<qsizetype>(output.cbData));
@@ -96,8 +98,34 @@ void cleanse_bio(BIO* bio)
     return protected_data;
 #else
     Q_UNUSED(private_key);
-    return std::unexpected(QStringLiteral("此系统暂不支持安全保存账号私钥。"));
+    return std::unexpected(QStringLiteral("当前系统不支持安全存储"));
 #endif
+}
+
+[[nodiscard]] std::expected<QString, QString> account_id_from_public_key(const QString& public_key)
+{
+    const QByteArray pem = public_key.toUtf8();
+    BioPtr bio(BIO_new_mem_buf(pem.constData(), pem.size()), BIO_free);
+    if (!bio) return std::unexpected(QStringLiteral("ID 不可用。"));
+    KeyPtr key(PEM_read_bio_PUBKEY(bio.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
+    if (!key) return std::unexpected(QStringLiteral("ID 不可用。"));
+
+    const int der_size = i2d_PUBKEY(key.get(), nullptr);
+    if (der_size <= 0) return std::unexpected(QStringLiteral("ID 不可用。"));
+    QByteArray der(der_size, Qt::Uninitialized);
+    unsigned char* der_data = reinterpret_cast<unsigned char*>(der.data());
+    if (i2d_PUBKEY(key.get(), &der_data) != der_size) {
+        return std::unexpected(QStringLiteral("ID 不可用。"));
+    }
+
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+    unsigned int digest_size = 0;
+    if (EVP_Digest(der.constData(), static_cast<std::size_t>(der.size()), digest.data(),
+            &digest_size, EVP_sha256(), nullptr) != 1) {
+        return std::unexpected(QStringLiteral("ID 不可用。"));
+    }
+    return QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(digest.data()),
+        static_cast<qsizetype>(digest_size)).toBase64());
 }
 
 [[nodiscard]] std::expected<ProtectedKeyPair, QString> create_key_pair()
@@ -105,27 +133,27 @@ void cleanse_bio(BIO* bio)
     KeyContextPtr context(EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr), EVP_PKEY_CTX_free);
     if (!context || EVP_PKEY_keygen_init(context.get()) <= 0 ||
         EVP_PKEY_CTX_set_rsa_keygen_bits(context.get(), 4096) <= 0) {
-        return std::unexpected(QStringLiteral("无法初始化 RSA-4096 密钥生成。"));
+        return std::unexpected(QStringLiteral("密钥初始化失败"));
     }
 
     EVP_PKEY* raw_key = nullptr;
     if (EVP_PKEY_keygen(context.get(), &raw_key) <= 0 || raw_key == nullptr) {
-        return std::unexpected(QStringLiteral("RSA-4096 密钥生成失败。"));
+        return std::unexpected(QStringLiteral("密钥生成失败"));
     }
     KeyPtr key(raw_key, EVP_PKEY_free);
 
     BioPtr private_bio(BIO_new(BIO_s_mem()), BIO_free);
     BioPtr public_bio(BIO_new(BIO_s_mem()), BIO_free);
     if (!private_bio || !public_bio) {
-        return std::unexpected(QStringLiteral("无法创建密钥导出缓冲区。"));
+        return std::unexpected(QStringLiteral("密钥导出失败"));
     }
     if (PEM_write_bio_PrivateKey(private_bio.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1) {
         cleanse_bio(private_bio.get());
-        return std::unexpected(QStringLiteral("无法导出 RSA-4096 私钥。"));
+        return std::unexpected(QStringLiteral("密钥导出失败"));
     }
     if (PEM_write_bio_PUBKEY(public_bio.get(), key.get()) != 1) {
         cleanse_bio(private_bio.get());
-        return std::unexpected(QStringLiteral("无法导出 RSA-4096 公钥。"));
+        return std::unexpected(QStringLiteral("密钥导出失败"));
     }
 
     auto private_key = bio_contents(private_bio.get());
@@ -133,16 +161,17 @@ void cleanse_bio(BIO* bio)
     auto public_key = bio_contents(public_bio.get());
     if (!private_key || !public_key) {
         if (private_key && !private_key->isEmpty()) OPENSSL_cleanse(private_key->data(), static_cast<std::size_t>(private_key->size()));
-        return std::unexpected(QStringLiteral("无法读取 RSA-4096 密钥。"));
+        return std::unexpected(QStringLiteral("密钥读取失败"));
     }
 
     auto protected_private_key = protect_private_key(*private_key);
     OPENSSL_cleanse(private_key->data(), static_cast<std::size_t>(private_key->size()));
     if (!protected_private_key) return std::unexpected(protected_private_key.error());
 
-    return ProtectedKeyPair{
-        QString::fromUtf8(public_key->constData(), public_key->size()),
-        std::move(*protected_private_key)};
+    const QString public_key_text = QString::fromUtf8(public_key->constData(), public_key->size());
+    const auto account_id = account_id_from_public_key(public_key_text);
+    if (!account_id) return std::unexpected(account_id.error());
+    return ProtectedKeyPair{public_key_text, std::move(*protected_private_key), *account_id};
 }
 
 [[nodiscard]] std::expected<void, QString> persist_key_pair(
@@ -154,7 +183,7 @@ void cleanse_bio(BIO* bio)
     object.insert(QStringLiteral("protectedPrivateKey"), QString::fromLatin1(keys.protected_private_key.toBase64()));
     const QByteArray json = QJsonDocument(object).toJson(QJsonDocument::Compact);
     const auto result = preferences.set("account.keypair", std::string_view(json.constData(), static_cast<std::size_t>(json.size())));
-    if (!result) return std::unexpected(QStringLiteral("账号密钥保存失败。"));
+    if (!result) return std::unexpected(QStringLiteral("密钥保存失败"));
     return {};
 }
 
@@ -178,11 +207,9 @@ AccountSettingsPage::AccountSettingsPage(settings::PreferencesService& preferenc
     avatar_button_->setStyleSheet(QStringLiteral(
         "QPushButton#accountAvatar { background: #E8E8E8; border: 1px solid #C8C8C8; border-radius: 64px; padding: 0; }"
         "QPushButton#accountAvatar:hover { border-color: #0F6CBD; }"));
-    auto* avatar_hint = new QLabel(QStringLiteral("点击更换头像"), this);
-    avatar_hint->setObjectName(QStringLiteral("settingValue"));
+    avatar_button_->setText(QStringLiteral("+"));
+    avatar_button_->setFont(QFont(QStringLiteral("Segoe UI"), 28));
     avatar_row->addWidget(avatar_button_);
-    avatar_row->addSpacing(12);
-    avatar_row->addWidget(avatar_hint, 1, Qt::AlignVCenter);
     avatar_row->addStretch();
     layout->addLayout(avatar_row);
     connect(avatar_button_, &QPushButton::clicked, this, &AccountSettingsPage::choose_avatar);
@@ -190,7 +217,7 @@ AccountSettingsPage::AccountSettingsPage(settings::PreferencesService& preferenc
     auto* nickname_row = new QHBoxLayout;
     auto* nickname_label = new QLabel(QStringLiteral("昵称"), this);
     nickname_label->setObjectName(QStringLiteral("settingTitle"));
-    nickname_button_ = new QPushButton(QStringLiteral("设置昵称"), this);
+    nickname_button_ = new QPushButton(QStringLiteral("未设置"), this);
     nickname_button_->setObjectName(QStringLiteral("accountNickname"));
     nickname_button_->setFlat(true);
     nickname_button_->setCursor(Qt::PointingHandCursor);
@@ -206,25 +233,24 @@ AccountSettingsPage::AccountSettingsPage(settings::PreferencesService& preferenc
     connect(nickname_button_, &QPushButton::clicked, this, &AccountSettingsPage::begin_nickname_edit);
     connect(nickname_editor_, &QLineEdit::editingFinished, this, &AccountSettingsPage::save_nickname);
 
-    auto* account_heading = new QLabel(QStringLiteral("账号 ID · RSA-4096"), this);
+    auto* account_heading = new QLabel(QStringLiteral("账号 ID"), this);
     account_heading->setObjectName(QStringLiteral("settingTitle"));
     layout->addWidget(account_heading);
-    public_key_view_ = new QPlainTextEdit(this);
-    public_key_view_->setObjectName(QStringLiteral("accountPublicKey"));
-    public_key_view_->setReadOnly(true);
-    public_key_view_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-    public_key_view_->setFixedHeight(128);
-    public_key_view_->setPlaceholderText(QStringLiteral("首次打开时生成账号密钥"));
-    layout->addWidget(public_key_view_);
+    account_id_label_ = new QLabel(this);
+    account_id_label_->setObjectName(QStringLiteral("accountId"));
+    account_id_label_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    account_id_label_->setWordWrap(true);
+    account_id_label_->setFont(QFont(QStringLiteral("Consolas"), 10));
+    layout->addWidget(account_id_label_);
 
     auto* actions = new QHBoxLayout;
-    copy_key_button_ = new QPushButton(QStringLiteral("复制公钥"), this);
+    copy_id_button_ = new QPushButton(QStringLiteral("复制 ID"), this);
     reset_identity_button_ = new QPushButton(QStringLiteral("重置账号"), this);
-    actions->addWidget(copy_key_button_);
+    actions->addWidget(copy_id_button_);
     actions->addWidget(reset_identity_button_);
     actions->addStretch();
     layout->addLayout(actions);
-    connect(copy_key_button_, &QPushButton::clicked, this, &AccountSettingsPage::copy_public_key);
+    connect(copy_id_button_, &QPushButton::clicked, this, &AccountSettingsPage::copy_account_id);
     connect(reset_identity_button_, &QPushButton::clicked, this, &AccountSettingsPage::confirm_reset_identity);
 
     status_label_ = new QLabel(this);
@@ -252,7 +278,7 @@ void AccountSettingsPage::initialize()
 
     const auto identity = preferences_.get("account.keypair");
     if (!identity) {
-        set_status(QStringLiteral("无法读取账号密钥设置。"));
+        set_status(QStringLiteral("无法读取账号密钥"));
         return;
     }
     if (*identity && !(**identity).empty()) {
@@ -263,14 +289,17 @@ void AccountSettingsPage::initialize()
         const QByteArray protected_key = QByteArray::fromBase64(
             object.value(QStringLiteral("protectedPrivateKey")).toString().toLatin1());
         if (document.isObject() && !public_key.isEmpty() && !protected_key.isEmpty()) {
-            public_key_view_->setPlainText(public_key);
-            return;
+            const auto account_id = account_id_from_public_key(public_key);
+            if (account_id) {
+                account_id_label_->setText(*account_id);
+                return;
+            }
         }
-        set_status(QStringLiteral("账号密钥数据无法读取；请重置账号以生成新密钥。"));
+        set_status(QStringLiteral("ID 不可用"));
         return;
     }
 
-    set_status(QStringLiteral("正在生成 RSA-4096 账号密钥…"));
+    set_status(QStringLiteral("生成中…"));
     const auto keys = create_key_pair();
     if (!keys) {
         set_status(keys.error());
@@ -280,8 +309,8 @@ void AccountSettingsPage::initialize()
         set_status(saved.error());
         return;
     }
-    public_key_view_->setPlainText(keys->public_key);
-    set_status(QStringLiteral("账号密钥已创建并安全保存。"));
+    account_id_label_->setText(keys->account_id);
+    status_label_->clear();
 }
 
 void AccountSettingsPage::choose_avatar()
@@ -308,7 +337,7 @@ void AccountSettingsPage::choose_avatar()
     const QString directory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
         .filePath(QStringLiteral("account/avatars"));
     if (!QDir().mkpath(directory)) {
-        set_status(QStringLiteral("无法创建头像目录。"));
+        set_status(QStringLiteral("无法保存头像"));
         return;
     }
     const QString destination = QDir(directory).filePath(
@@ -316,24 +345,24 @@ void AccountSettingsPage::choose_avatar()
     QSaveFile output(destination);
     if (!output.open(QIODevice::WriteOnly) || output.write(*png) != png->size() || !output.commit()) {
         output.cancelWriting();
-        set_status(QStringLiteral("头像保存失败。"));
+        set_status(QStringLiteral("保存失败"));
         return;
     }
 
     const auto saved = preferences_.set("account.avatar", destination.toUtf8().toStdString());
     if (!saved) {
         QFile::remove(destination);
-        set_status(QStringLiteral("头像设置保存失败。"));
+        set_status(QStringLiteral("保存失败"));
         return;
     }
     avatar_path_ = destination;
     update_avatar(avatar_path_);
-    set_status(QStringLiteral("头像已保存为 128×128 PNG。"));
+    set_status(QStringLiteral("已保存"));
 }
 
 void AccountSettingsPage::begin_nickname_edit()
 {
-    nickname_editor_->setText(nickname_button_->text() == QStringLiteral("设置昵称")
+    nickname_editor_->setText(nickname_button_->text() == QStringLiteral("未设置")
         ? QString() : nickname_button_->text());
     nickname_button_->hide();
     nickname_editor_->show();
@@ -347,39 +376,39 @@ void AccountSettingsPage::save_nickname()
     const QString nickname = nickname_editor_->text().trimmed();
     const auto saved = preferences_.set("account.nickname", nickname.toUtf8().toStdString());
     if (!saved) {
-        set_status(QStringLiteral("昵称保存失败。"));
+        set_status(QStringLiteral("保存失败"));
     } else {
-        nickname_button_->setText(nickname.isEmpty() ? QStringLiteral("设置昵称") : nickname);
-        set_status(QStringLiteral("昵称已保存。"));
+        nickname_button_->setText(nickname.isEmpty() ? QStringLiteral("未设置") : nickname);
+        set_status(QStringLiteral("已保存"));
     }
     nickname_editor_->hide();
     nickname_button_->show();
 }
 
-void AccountSettingsPage::copy_public_key()
+void AccountSettingsPage::copy_account_id()
 {
-    const QString public_key = public_key_view_->toPlainText();
-    if (public_key.isEmpty()) {
-        set_status(QStringLiteral("账号公钥尚未生成。"));
+    const QString account_id = account_id_label_->text();
+    if (account_id.isEmpty()) {
+        set_status(QStringLiteral("ID 不可用"));
         return;
     }
-    QApplication::clipboard()->setText(public_key);
-    set_status(QStringLiteral("公钥已复制到剪贴板。"));
+    QApplication::clipboard()->setText(account_id);
+    set_status(QStringLiteral("已复制"));
 }
 
 void AccountSettingsPage::confirm_reset_identity()
 {
     const auto first = QMessageBox::warning(this, QStringLiteral("重置账号"),
-        QStringLiteral("重置后会生成新的公钥，当前账号 ID 将无法恢复。是否继续？"),
+        QStringLiteral("旧账号 ID 将失效。"),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (first != QMessageBox::Yes) return;
 
     const auto second = QMessageBox::warning(this, QStringLiteral("最后确认"),
-        QStringLiteral("这会立即替换当前密钥并使旧账号失效。确认生成新密钥？"),
+        QStringLiteral("确认重置？"),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (second != QMessageBox::Yes) return;
 
-    set_status(QStringLiteral("正在生成新的 RSA-4096 密钥…"));
+    set_status(QStringLiteral("生成中…"));
     const auto keys = create_key_pair();
     if (!keys) {
         set_status(keys.error());
@@ -389,8 +418,8 @@ void AccountSettingsPage::confirm_reset_identity()
         set_status(saved.error());
         return;
     }
-    public_key_view_->setPlainText(keys->public_key);
-    set_status(QStringLiteral("账号密钥已重置。"));
+    account_id_label_->setText(keys->account_id);
+    set_status(QStringLiteral("已重置"));
 }
 
 void AccountSettingsPage::set_status(QString message)
@@ -402,7 +431,7 @@ void AccountSettingsPage::update_avatar(const QString& path)
 {
     const auto image = media::decode_image(path);
     if (!image) {
-        set_status(QStringLiteral("头像文件不可用。"));
+        set_status(QStringLiteral("头像不可用"));
         return;
     }
     QPixmap pixmap(128, 128);
@@ -414,6 +443,7 @@ void AccountSettingsPage::update_avatar(const QString& path)
     painter.setClipPath(clip);
     painter.drawImage(QRect(0, 0, 128, 128), *image);
     avatar_button_->setIcon(QIcon(pixmap));
+    avatar_button_->setText(QString());
 }
 
 } // namespace local_team::ui
