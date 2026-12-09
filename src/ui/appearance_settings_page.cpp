@@ -292,6 +292,11 @@ void AppearanceSettingsPage::apply_theme()
     const QColor divider = theme.divider;
     const QColor hover = theme.hover;
     const QColor background = theme.background;
+    root_.setProperty("themeSurfaceColor", theme.surface.name());
+    root_.setProperty("themeTextColor", theme.text.name());
+    root_.setProperty("themeAccentColor", theme.accent.name());
+    root_.setProperty("themeDividerColor", theme.divider.name());
+    root_.setProperty("themeHoverColor", theme.hover.name());
     root_.setStyleSheet(QStringLiteral(R"(
         QWidget#root { background: %7; color: %1; font-family: "Segoe UI"; font-size: 16px; }
         QFrame#contentSurface { background: transparent; border: none; }

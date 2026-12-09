@@ -13,6 +13,8 @@
 #include <QApplication>
 #include <QByteArray>
 #include <QClipboard>
+#include <QColor>
+#include <QDialog>
 #include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -24,7 +26,6 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
@@ -57,6 +58,7 @@ struct ProtectedKeyPair final {
     QString public_key;
     QByteArray protected_private_key;
     QString account_id;
+    QString public_key_base64;
 };
 
 [[nodiscard]] std::expected<QByteArray, QString> bio_contents(BIO* bio)
@@ -102,30 +104,100 @@ void cleanse_bio(BIO* bio)
 #endif
 }
 
-[[nodiscard]] std::expected<QString, QString> account_id_from_public_key(const QString& public_key)
+struct PublicIdentity final {
+    QString account_id;
+    QString public_key_base64;
+};
+
+[[nodiscard]] std::expected<PublicIdentity, QString> identify_public_key(const QString& public_key)
 {
     const QByteArray pem = public_key.toUtf8();
     BioPtr bio(BIO_new_mem_buf(pem.constData(), pem.size()), BIO_free);
-    if (!bio) return std::unexpected(QStringLiteral("ID 不可用。"));
+    if (!bio) return std::unexpected(QStringLiteral("公钥不可用"));
     KeyPtr key(PEM_read_bio_PUBKEY(bio.get(), nullptr, nullptr, nullptr), EVP_PKEY_free);
-    if (!key) return std::unexpected(QStringLiteral("ID 不可用。"));
+    if (!key) return std::unexpected(QStringLiteral("公钥不可用"));
 
     const int der_size = i2d_PUBKEY(key.get(), nullptr);
-    if (der_size <= 0) return std::unexpected(QStringLiteral("ID 不可用。"));
+    if (der_size <= 0) return std::unexpected(QStringLiteral("公钥不可用"));
     QByteArray der(der_size, Qt::Uninitialized);
     unsigned char* der_data = reinterpret_cast<unsigned char*>(der.data());
     if (i2d_PUBKEY(key.get(), &der_data) != der_size) {
-        return std::unexpected(QStringLiteral("ID 不可用。"));
+        return std::unexpected(QStringLiteral("公钥不可用"));
     }
 
     std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int digest_size = 0;
     if (EVP_Digest(der.constData(), static_cast<std::size_t>(der.size()), digest.data(),
             &digest_size, EVP_sha256(), nullptr) != 1) {
-        return std::unexpected(QStringLiteral("ID 不可用。"));
+        return std::unexpected(QStringLiteral("公钥不可用"));
     }
-    return QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(digest.data()),
-        static_cast<qsizetype>(digest_size)).toBase64());
+    const QString account_id = QString::fromLatin1(QByteArray(
+        reinterpret_cast<const char*>(digest.data()), static_cast<qsizetype>(digest_size)).toBase64());
+    const QString public_key_base64 = QString::fromLatin1(der.toBase64());
+    return PublicIdentity{account_id, public_key_base64};
+}
+
+[[nodiscard]] QString confirmation_style(QWidget* parent)
+{
+    QWidget* root = parent->window()->findChild<QWidget*>(QStringLiteral("root"));
+    const auto theme_color = [root](const char* property, const QColor& fallback) {
+        if (root == nullptr) return fallback;
+        const QColor color(root->property(property).toString());
+        return color.isValid() ? color : fallback;
+    };
+    const QColor surface = theme_color("themeSurfaceColor", QColor("#F3F3F3"));
+    const QColor text = theme_color("themeTextColor", QColor("#202020"));
+    const QColor accent = theme_color("themeAccentColor", QColor("#0F6CBD"));
+    const QColor border = theme_color("themeDividerColor", QColor("#D1D1D1"));
+    const QColor hover = theme_color("themeHoverColor", QColor("#E8E8E8"));
+    const QColor accent_text = accent.lightness() > 155 ? QColor("#202020") : QColor(Qt::white);
+    return QStringLiteral(R"(
+        QDialog { background: %1; color: %2; }
+        QLabel#confirmationMessage { color: %2; background: transparent; font-size: 14px; }
+        QPushButton {
+            min-width: 76px; padding: 6px 12px; color: %2;
+            background: %1; border: 1px solid %3; border-radius: 6px;
+        }
+        QPushButton:hover { background: %4; }
+        QPushButton#confirmButton {
+            color: %5; background: %6; border-color: %6;
+        }
+        QPushButton#confirmButton:hover { background: %7; }
+        QPushButton:focus { outline: none; }
+    )").arg(surface.name(), text.name(), border.name(), hover.name(),
+        accent_text.name(), accent.name(), accent.darker(112).name());
+}
+
+[[nodiscard]] bool confirm_reset_step(QWidget* parent, const QString& title,
+    const QString& message, const QString& confirm_text)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle(title);
+    dialog.setMinimumWidth(360);
+    dialog.setStyleSheet(confirmation_style(parent));
+
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(20, 18, 20, 16);
+    layout->setSpacing(20);
+    auto* message_label = new QLabel(message, &dialog);
+    message_label->setObjectName(QStringLiteral("confirmationMessage"));
+    message_label->setWordWrap(true);
+    layout->addWidget(message_label);
+
+    auto* actions = new QHBoxLayout;
+    actions->addStretch();
+    auto* cancel_button = new QPushButton(QStringLiteral("取消"), &dialog);
+    auto* confirm_button = new QPushButton(confirm_text, &dialog);
+    confirm_button->setObjectName(QStringLiteral("confirmButton"));
+    cancel_button->setAutoDefault(false);
+    confirm_button->setAutoDefault(false);
+    actions->addWidget(cancel_button);
+    actions->addWidget(confirm_button);
+    layout->addLayout(actions);
+
+    QObject::connect(cancel_button, &QPushButton::clicked, &dialog, &QDialog::reject);
+    QObject::connect(confirm_button, &QPushButton::clicked, &dialog, &QDialog::accept);
+    return dialog.exec() == QDialog::Accepted;
 }
 
 [[nodiscard]] std::expected<ProtectedKeyPair, QString> create_key_pair()
@@ -169,9 +241,10 @@ void cleanse_bio(BIO* bio)
     if (!protected_private_key) return std::unexpected(protected_private_key.error());
 
     const QString public_key_text = QString::fromUtf8(public_key->constData(), public_key->size());
-    const auto account_id = account_id_from_public_key(public_key_text);
-    if (!account_id) return std::unexpected(account_id.error());
-    return ProtectedKeyPair{public_key_text, std::move(*protected_private_key), *account_id};
+    const auto identity = identify_public_key(public_key_text);
+    if (!identity) return std::unexpected(identity.error());
+    return ProtectedKeyPair{public_key_text, std::move(*protected_private_key),
+        identity->account_id, identity->public_key_base64};
 }
 
 [[nodiscard]] std::expected<void, QString> persist_key_pair(
@@ -244,13 +317,13 @@ AccountSettingsPage::AccountSettingsPage(settings::PreferencesService& preferenc
     layout->addWidget(account_id_label_);
 
     auto* actions = new QHBoxLayout;
-    copy_id_button_ = new QPushButton(QStringLiteral("复制 ID"), this);
+    copy_public_key_button_ = new QPushButton(QStringLiteral("复制公钥"), this);
     reset_identity_button_ = new QPushButton(QStringLiteral("重置账号"), this);
-    actions->addWidget(copy_id_button_);
+    actions->addWidget(copy_public_key_button_);
     actions->addWidget(reset_identity_button_);
     actions->addStretch();
     layout->addLayout(actions);
-    connect(copy_id_button_, &QPushButton::clicked, this, &AccountSettingsPage::copy_account_id);
+    connect(copy_public_key_button_, &QPushButton::clicked, this, &AccountSettingsPage::copy_public_key);
     connect(reset_identity_button_, &QPushButton::clicked, this, &AccountSettingsPage::confirm_reset_identity);
 
     status_label_ = new QLabel(this);
@@ -289,9 +362,10 @@ void AccountSettingsPage::initialize()
         const QByteArray protected_key = QByteArray::fromBase64(
             object.value(QStringLiteral("protectedPrivateKey")).toString().toLatin1());
         if (document.isObject() && !public_key.isEmpty() && !protected_key.isEmpty()) {
-            const auto account_id = account_id_from_public_key(public_key);
-            if (account_id) {
-                account_id_label_->setText(*account_id);
+            const auto identity = identify_public_key(public_key);
+            if (identity) {
+                account_id_label_->setText(identity->account_id);
+                public_key_base64_ = identity->public_key_base64;
                 return;
             }
         }
@@ -310,6 +384,7 @@ void AccountSettingsPage::initialize()
         return;
     }
     account_id_label_->setText(keys->account_id);
+    public_key_base64_ = keys->public_key_base64;
     status_label_->clear();
 }
 
@@ -385,28 +460,26 @@ void AccountSettingsPage::save_nickname()
     nickname_button_->show();
 }
 
-void AccountSettingsPage::copy_account_id()
+void AccountSettingsPage::copy_public_key()
 {
-    const QString account_id = account_id_label_->text();
-    if (account_id.isEmpty()) {
-        set_status(QStringLiteral("ID 不可用"));
+    if (public_key_base64_.isEmpty()) {
+        set_status(QStringLiteral("公钥不可用"));
         return;
     }
-    QApplication::clipboard()->setText(account_id);
+    QApplication::clipboard()->setText(public_key_base64_);
     set_status(QStringLiteral("已复制"));
 }
 
 void AccountSettingsPage::confirm_reset_identity()
 {
-    const auto first = QMessageBox::warning(this, QStringLiteral("重置账号"),
-        QStringLiteral("旧账号 ID 将失效。"),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (first != QMessageBox::Yes) return;
-
-    const auto second = QMessageBox::warning(this, QStringLiteral("最后确认"),
-        QStringLiteral("确认重置？"),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (second != QMessageBox::Yes) return;
+    if (!confirm_reset_step(this, QStringLiteral("重置账号"),
+            QStringLiteral("旧账号 ID 将失效，好友列表保留。"), QStringLiteral("继续"))) {
+        return;
+    }
+    if (!confirm_reset_step(this, QStringLiteral("确认重置"),
+            QStringLiteral("生成新的账号密钥？"), QStringLiteral("重置"))) {
+        return;
+    }
 
     set_status(QStringLiteral("生成中…"));
     const auto keys = create_key_pair();
@@ -419,6 +492,7 @@ void AccountSettingsPage::confirm_reset_identity()
         return;
     }
     account_id_label_->setText(keys->account_id);
+    public_key_base64_ = keys->public_key_base64;
     set_status(QStringLiteral("已重置"));
 }
 
