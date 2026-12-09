@@ -73,7 +73,7 @@ public:
     /// @brief 关闭数据库连接。
     ~Store();
 
-    /// @brief 打开或创建数据库，并应用所需的 schema migration。
+    /// @brief 打开或创建数据库及当前 schema。
     /// @param path 数据库文件路径；父目录不存在时会创建。
     [[nodiscard]] static std::expected<std::unique_ptr<Store>, StorageError>
     open(const std::filesystem::path& path);

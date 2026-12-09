@@ -42,11 +42,6 @@
 #include <string_view>
 #include <utility>
 
-#ifdef Q_OS_WIN
-#include <windows.h>
-#include <wincrypt.h>
-#endif
-
 namespace local_team::ui {
 namespace {
 
@@ -54,9 +49,9 @@ using BioPtr = std::unique_ptr<BIO, decltype(&BIO_free)>;
 using KeyContextPtr = std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)>;
 using KeyPtr = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 
-struct ProtectedKeyPair final {
+struct KeyPair final {
     QString public_key;
-    QByteArray protected_private_key;
+    QString private_key;
     QString account_id;
     QString public_key_base64;
 };
@@ -79,30 +74,6 @@ void cleanse_bio(BIO* bio)
     }
 }
 
-[[nodiscard]] std::expected<QByteArray, QString> protect_private_key(QByteArray& private_key)
-{
-#ifdef Q_OS_WIN
-    if (private_key.isEmpty() || private_key.size() > static_cast<qsizetype>(MAXDWORD)) {
-        return std::unexpected(QStringLiteral("私钥无效"));
-    }
-    DATA_BLOB input{};
-    input.cbData = static_cast<DWORD>(private_key.size());
-    input.pbData = reinterpret_cast<BYTE*>(private_key.data());
-    DATA_BLOB output{};
-    if (CryptProtectData(&input, L"Local Team RSA-4096 private key", nullptr, nullptr, nullptr,
-            CRYPTPROTECT_UI_FORBIDDEN, &output) == 0) {
-        return std::unexpected(QStringLiteral("私钥安全保存失败"));
-    }
-    QByteArray protected_data(reinterpret_cast<const char*>(output.pbData),
-        static_cast<qsizetype>(output.cbData));
-    SecureZeroMemory(output.pbData, output.cbData);
-    LocalFree(output.pbData);
-    return protected_data;
-#else
-    Q_UNUSED(private_key);
-    return std::unexpected(QStringLiteral("当前系统不支持安全存储"));
-#endif
-}
 
 struct PublicIdentity final {
     QString account_id;
@@ -200,7 +171,7 @@ struct PublicIdentity final {
     return dialog.exec() == QDialog::Accepted;
 }
 
-[[nodiscard]] std::expected<ProtectedKeyPair, QString> create_key_pair()
+[[nodiscard]] std::expected<KeyPair, QString> create_key_pair()
 {
     KeyContextPtr context(EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr), EVP_PKEY_CTX_free);
     if (!context || EVP_PKEY_keygen_init(context.get()) <= 0 ||
@@ -236,26 +207,25 @@ struct PublicIdentity final {
         return std::unexpected(QStringLiteral("密钥读取失败"));
     }
 
-    auto protected_private_key = protect_private_key(*private_key);
+    QString private_key_text = QString::fromUtf8(private_key->constData(), private_key->size());
     OPENSSL_cleanse(private_key->data(), static_cast<std::size_t>(private_key->size()));
-    if (!protected_private_key) return std::unexpected(protected_private_key.error());
-
     const QString public_key_text = QString::fromUtf8(public_key->constData(), public_key->size());
     const auto identity = identify_public_key(public_key_text);
     if (!identity) return std::unexpected(identity.error());
-    return ProtectedKeyPair{public_key_text, std::move(*protected_private_key),
+    return KeyPair{public_key_text, std::move(private_key_text),
         identity->account_id, identity->public_key_base64};
 }
 
 [[nodiscard]] std::expected<void, QString> persist_key_pair(
-    settings::PreferencesService& preferences, const ProtectedKeyPair& keys)
+    settings::PreferencesService& preferences, const KeyPair& keys)
 {
     QJsonObject object;
     object.insert(QStringLiteral("algorithm"), QStringLiteral("RSA-4096"));
     object.insert(QStringLiteral("publicKey"), keys.public_key);
-    object.insert(QStringLiteral("protectedPrivateKey"), QString::fromLatin1(keys.protected_private_key.toBase64()));
-    const QByteArray json = QJsonDocument(object).toJson(QJsonDocument::Compact);
+    object.insert(QStringLiteral("privateKey"), keys.private_key);
+    QByteArray json = QJsonDocument(object).toJson(QJsonDocument::Compact);
     const auto result = preferences.set("account.keypair", std::string_view(json.constData(), static_cast<std::size_t>(json.size())));
+    OPENSSL_cleanse(json.data(), static_cast<std::size_t>(json.size()));
     if (!result) return std::unexpected(QStringLiteral("密钥保存失败"));
     return {};
 }
@@ -263,8 +233,9 @@ struct PublicIdentity final {
 
 } // namespace
 
-AccountSettingsPage::AccountSettingsPage(settings::PreferencesService& preferences, QWidget* parent)
-    : QWidget(parent), preferences_(preferences)
+AccountSettingsPage::AccountSettingsPage(settings::PreferencesService& preferences,
+    QString profile_directory, QWidget* parent)
+    : QWidget(parent), preferences_(preferences), profile_directory_(std::move(profile_directory))
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 4, 4, 4);
@@ -359,9 +330,8 @@ void AccountSettingsPage::initialize()
         const auto document = QJsonDocument::fromJson(json);
         const auto object = document.object();
         const QString public_key = object.value(QStringLiteral("publicKey")).toString();
-        const QByteArray protected_key = QByteArray::fromBase64(
-            object.value(QStringLiteral("protectedPrivateKey")).toString().toLatin1());
-        if (document.isObject() && !public_key.isEmpty() && !protected_key.isEmpty()) {
+        const QString private_key = object.value(QStringLiteral("privateKey")).toString();
+        if (document.isObject() && !public_key.isEmpty() && !private_key.isEmpty()) {
             const auto identity = identify_public_key(public_key);
             if (identity) {
                 account_id_label_->setText(identity->account_id);
@@ -409,8 +379,7 @@ void AccountSettingsPage::choose_avatar()
         return;
     }
 
-    const QString directory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
-        .filePath(QStringLiteral("account/avatars"));
+    const QString directory = QDir(profile_directory_).filePath(QStringLiteral("account/avatars"));
     if (!QDir().mkpath(directory)) {
         set_status(QStringLiteral("无法保存头像"));
         return;

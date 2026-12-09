@@ -73,7 +73,7 @@ void apply_category_style(QPushButton* button, const QColor& text, const QColor&
 
 SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     BackgroundCanvas& background_canvas, FloatingGearButton& settings_button,
-    QWidget* root, QString cache_path, QString version, QWidget* parent)
+    QWidget* root, QString profile_directory, QString cache_path, QString version, QWidget* parent)
     : QFrame(parent)
 {
     root_widget_ = root;
@@ -116,9 +116,9 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     auto* category_group = new QButtonGroup(this);
     category_group->setExclusive(true);
     auto* settings_pages = new QStackedWidget(this);
-    auto* account_page = new AccountSettingsPage(preferences, settings_pages);
+    auto* account_page = new AccountSettingsPage(preferences, profile_directory, settings_pages);
     auto* appearance = new AppearanceSettingsPage(preferences, background_canvas,
-        settings_button, *root, *this,
+        settings_button, *root, *this, profile_directory,
         [&](const QColor& text, const QColor& accent, const QColor& hover,
             const QColor& selected, const QColor& divider_color, const QColor& secondary_text) {
             theme_text_ = text;

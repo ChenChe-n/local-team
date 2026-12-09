@@ -10,7 +10,7 @@
 
 | 模块 | 职责 | 依赖方向 | 状态 |
 | --- | --- | --- |
-| `config` | 本机设置、数据库连接、事务和 schema migration | 不依赖网络、界面 | 已实现 SQLite settings 表和事务 |
+| `config` | 本机设置、数据库连接、事务和 schema 初始化 | 不依赖网络、界面 | 已实现 SQLite settings 表和事务 |
 | `settings` | 应用偏好设置服务 | 依赖 config；UI 只依赖此服务 | 已实现主题和背景图偏好的访问 |
 | `identity` | 设备身份、公钥指纹、好友信任 | 依赖 config 持久化接口 | 规划中 |
 | `discovery` | LAN 设备发现和端点更新 | 依赖 identity；不代表对端已可信 | 规划中 |
@@ -61,10 +61,10 @@
 
 ## 持久化与事务
 
-当前数据库只创建 `settings(key, value)`。版本由 SQLite `user_version` 管理；migration 在 `BEGIN IMMEDIATE` 事务中执行，版本高于程序支持范围时拒绝写入。配置值为 UTF-8 文本，由调用方负责业务序列化。数据库位于 Qt `AppLocalDataLocation`，不写入源码目录。
+当前数据库只创建 `settings(key, value)`，启动时直接创建当前表结构，不保留 schema 版本或旧结构转换逻辑。配置值为 UTF-8 文本，由调用方负责业务序列化。启动参数 `-u` 或 `-user` 选择本机账号目录；无参数时使用 `main`。每个账号的数据库、头像、背景和缓存均位于 Qt `AppLocalDataLocation/<用户名>/`，不同账号互相隔离。同一账号允许多个进程同时打开，由 SQLite WAL 和忙等待处理并发写入。
 
 `Store` 提供 `open`、`get`、`set`、`erase`、`begin_transaction`；`Transaction` 提供相同的读写操作及 `commit`/`rollback`。事务持有连接互斥锁，析构时回滚。所有 SQL 使用预编译语句和绑定参数；存储错误通过 `std::expected` 返回。
 
 SQLite 使用 WAL 和 `synchronous=FULL`。当前单连接由互斥锁串行访问；将来增加只读连接后，WAL 可支持本机读写并发，写操作仍由 SQLite 串行化。网络服务通过 storage executor 排队写入，事务保持短小，不在事务中等待网络或用户输入。
 
-好友、记忆链接、会话、消息、投递状态和共享记录都只在对应业务功能开始实现时增加 migration 与 repository；当前不创建这些表。私钥和 TLS 凭据不以明文写入 settings，后续使用系统凭据库。
+好友、记忆链接、会话、消息、投递状态和共享记录在对应业务功能开始实现时再设计表结构与 repository；当前不创建这些表。RSA 私钥按用户要求以明文写入所属账号的 SQLite 数据库。

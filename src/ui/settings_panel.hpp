@@ -17,7 +17,7 @@ class FloatingGearButton;
 class SettingsPanel final : public QFrame {
 public:
     SettingsPanel(settings::PreferencesService& preferences, BackgroundCanvas& background_canvas,
-        FloatingGearButton& settings_button, QWidget* root, QString cache_path,
+        FloatingGearButton& settings_button, QWidget* root, QString profile_directory, QString cache_path,
         QString version, QWidget* parent = nullptr);
 
 private:

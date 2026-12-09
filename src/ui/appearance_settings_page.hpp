@@ -28,7 +28,7 @@ class AppearanceSettingsPage final : public QObject {
 public:
     AppearanceSettingsPage(settings::PreferencesService& preferences,
         BackgroundCanvas& background_canvas, FloatingGearButton& settings_button,
-        QWidget& root, QFrame& settings_panel,
+        QWidget& root, QFrame& settings_panel, QString profile_directory,
         std::function<void(const QColor&, const QColor&, const QColor&, const QColor&, const QColor&, const QColor&)> theme_changed,
         QObject* parent = nullptr);
 
@@ -67,6 +67,7 @@ private:
     FloatingGearButton& settings_button_;
     QWidget& root_;
     QFrame& settings_panel_;
+    QString profile_directory_;
     std::function<void(const QColor&, const QColor&, const QColor&, const QColor&, const QColor&, const QColor&)> theme_changed_;
     std::array<ThemePalette, 8> themes_;
     std::size_t current_theme_{};

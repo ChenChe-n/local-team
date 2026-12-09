@@ -64,10 +64,6 @@ target_link_libraries(local-team PRIVATE
 )
 
 if(WIN32)
-    target_link_libraries(local-team PRIVATE Crypt32)
-endif()
-
-if(WIN32)
     add_custom_command(TARGET local-team POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:local-team>/platforms"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different

@@ -247,48 +247,11 @@ Status Store::initialize()
     if (auto result = execute(database_, "PRAGMA synchronous = FULL"); !result) {
         return result;
     }
-
-    if (auto result = execute(database_, "BEGIN IMMEDIATE"); !result) {
-        return result;
-    }
-
-    auto version_statement = prepare(database_, "PRAGMA user_version");
-    if (!version_statement) {
-        (void)execute(database_, "ROLLBACK");
-        return std::unexpected(version_statement.error());
-    }
-
-    const int step_result = sqlite3_step(version_statement->get());
-    if (step_result != SQLITE_ROW) {
-        auto error = make_error(database_, step_result, "read schema version");
-        (void)execute(database_, "ROLLBACK");
-        return std::unexpected(std::move(error));
-    }
-
-    const int schema_version = sqlite3_column_int(version_statement->get(), 0);
-    version_statement->reset();
-
-    if (schema_version < 0 || schema_version > 1) {
-        (void)execute(database_, "ROLLBACK");
-        return std::unexpected(StorageError{SQLITE_SCHEMA, "unsupported database schema version"});
-    }
-
-    if (schema_version == 0) {
-        if (auto result = execute(database_,
-                "CREATE TABLE settings ("
-                "key TEXT PRIMARY KEY NOT NULL CHECK(length(key) > 0), "
-                "value TEXT NOT NULL"
-                ") WITHOUT ROWID"); !result) {
-            (void)execute(database_, "ROLLBACK");
-            return result;
-        }
-        if (auto result = execute(database_, "PRAGMA user_version = 1"); !result) {
-            (void)execute(database_, "ROLLBACK");
-            return result;
-        }
-    }
-
-    return execute(database_, "COMMIT");
+    return execute(database_,
+        "CREATE TABLE IF NOT EXISTS settings ("
+        "key TEXT PRIMARY KEY NOT NULL CHECK(length(key) > 0), "
+        "value TEXT NOT NULL"
+        ") WITHOUT ROWID");
 }
 
 std::expected<std::optional<std::string>, StorageError> Store::get(std::string_view key) const

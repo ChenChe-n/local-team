@@ -73,11 +73,11 @@ namespace {
 
 AppearanceSettingsPage::AppearanceSettingsPage(settings::PreferencesService& preferences,
     BackgroundCanvas& background_canvas, FloatingGearButton& settings_button,
-    QWidget& root, QFrame& settings_panel,
+    QWidget& root, QFrame& settings_panel, QString profile_directory,
     std::function<void(const QColor&, const QColor&, const QColor&, const QColor&, const QColor&, const QColor&)> theme_changed, QObject* parent)
     : QObject(parent), preferences_(preferences), background_canvas_(background_canvas),
       settings_button_(settings_button), root_(root), settings_panel_(settings_panel),
-      theme_changed_(std::move(theme_changed)),
+      profile_directory_(std::move(profile_directory)), theme_changed_(std::move(theme_changed)),
       themes_{{
           {QStringLiteral("light"), QStringLiteral("云白"), QColor(QStringLiteral("#F3F2F1")), QColor(QStringLiteral("#FFFFFF")), QColor(QStringLiteral("#0F6CBD")), QColor(QStringLiteral("#242424")), QColor(QStringLiteral("#424242")), QColor(QStringLiteral("#D1D1D1")), QColor(QStringLiteral("#F0F0F0")), QColor(QStringLiteral("#EBF3FC")), 8},
           {QStringLiteral("dark"), QStringLiteral("石墨"), QColor(QStringLiteral("#1F1F1F")), QColor(QStringLiteral("#292929")), QColor(QStringLiteral("#479EF5")), QColor(QStringLiteral("#FFFFFF")), QColor(QStringLiteral("#D6D6D6")), QColor(QStringLiteral("#484848")), QColor(QStringLiteral("#333333")), QColor(QStringLiteral("#1F3A4D")), 8},
@@ -268,10 +268,6 @@ void AppearanceSettingsPage::load_theme_preferences()
             bool valid = false;
             const int transparency = QString::fromStdString(*value).toInt(&valid);
             if (valid) theme.transparency = std::clamp(transparency, 4, 20);
-        } else if (const auto legacy = read_value(prefix + QStringLiteral("opacity")); legacy) {
-            bool valid = false;
-            const int opacity = QString::fromStdString(*legacy).toInt(&valid);
-            if (valid) theme.transparency = std::clamp(100 - opacity, 4, 20);
         }
     }
 }
@@ -382,8 +378,7 @@ void AppearanceSettingsPage::choose_background_image()
         return;
     }
 
-    const QString directory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
-        .filePath(QStringLiteral("background"));
+    const QString directory = QDir(profile_directory_).filePath(QStringLiteral("background"));
     if (!QDir().mkpath(directory)) {
         background_status_->setText(QStringLiteral("无法创建背景图片目录。"));
         return;

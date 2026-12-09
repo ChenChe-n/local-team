@@ -15,7 +15,8 @@ namespace local_team::ui {
 class AccountSettingsPage final : public QWidget {
 public:
     /// @brief Builds the account profile and identity controls.
-    explicit AccountSettingsPage(settings::PreferencesService& preferences, QWidget* parent = nullptr);
+    explicit AccountSettingsPage(settings::PreferencesService& preferences,
+        QString profile_directory, QWidget* parent = nullptr);
 
     /// @brief Loads profile data and creates an identity when one does not exist.
     void initialize();
@@ -30,6 +31,7 @@ private:
     void update_avatar(const QString& path);
 
     settings::PreferencesService& preferences_;
+    QString profile_directory_;
     QPushButton* avatar_button_{};
     QPushButton* nickname_button_{};
     QLineEdit* nickname_editor_{};

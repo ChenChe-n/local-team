@@ -20,7 +20,7 @@ class WindowControls;
 /// @brief Main application window and overlay layout.
 class MainWindow final : public QMainWindow {
 public:
-    explicit MainWindow(QString cache_path, QString version,
+    explicit MainWindow(QString profile_directory, QString cache_path, QString version,
         settings::PreferencesService& preferences, QWidget* parent = nullptr);
     /// @brief Applies the active theme to the floating window controls.
     void set_window_controls_theme(const QColor& accent, const QColor& foreground);
