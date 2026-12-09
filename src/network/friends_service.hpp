@@ -7,10 +7,10 @@
 #include <asio/ip/udp.hpp>
 #include <asio/steady_timer.hpp>
 
-#include <array>
 #include <cstdint>
 #include <atomic>
 #include <expected>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -55,7 +55,8 @@ public:
     [[nodiscard]] std::string public_key_base64() const;
 
 private:
-    void receive();
+    struct MulticastLink;
+    void receive(const std::shared_ptr<MulticastLink>& link);
     void broadcast();
     void schedule_broadcast();
     [[nodiscard]] std::expected<void, std::string> process_datagram(std::string_view packet);
@@ -63,14 +64,13 @@ private:
     settings::PreferencesService& preferences_;
     config::Store& store_;
     asio::io_context io_;
-    asio::ip::udp::socket socket_{io_};
     asio::steady_timer timer_{io_};
-    asio::ip::udp::endpoint sender_endpoint_;
-    std::array<char, 8192> receive_buffer_{};
+    std::vector<std::shared_ptr<MulticastLink>> links_;
     std::thread worker_;
     std::atomic_bool started_{};
     mutable std::mutex operations_mutex_;
     std::unordered_map<std::string, std::vector<std::string>> operations_;
+    std::unordered_map<std::string, std::string> last_received_signatures_;
 };
 
 } // namespace local_team::network

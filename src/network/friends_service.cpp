@@ -1,6 +1,7 @@
 #include "friends_service.hpp"
 
 #include <asio/ip/multicast.hpp>
+#include <asio/ip/v6_only.hpp>
 
 #include <openssl/evp.h>
 #include <openssl/rsa.h>
@@ -13,10 +14,25 @@
 #include <QJsonObject>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <iphlpapi.h>
+#include <ws2tcpip.h>
+#else
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 
 namespace local_team::network {
 namespace {
@@ -25,7 +41,62 @@ using KeyPtr = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using DigestContextPtr = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
 using KeyContextPtr = std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)>;
 
+struct InterfaceAddress final {
+    asio::ip::address_v4 ipv4;
+    unsigned int ipv6_index{};
+};
+
+[[nodiscard]] std::vector<InterfaceAddress> network_interfaces()
+{
+    std::vector<InterfaceAddress> result;
+#ifdef _WIN32
+    ULONG size = 16 * 1024;
+    std::vector<unsigned char> storage(size);
+    auto* adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(storage.data());
+    ULONG status = GetAdaptersAddresses(AF_UNSPEC,
+        GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, adapters, &size);
+    if (status == ERROR_BUFFER_OVERFLOW) {
+        storage.resize(size);
+        adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(storage.data());
+        status = GetAdaptersAddresses(AF_UNSPEC,
+            GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, adapters, &size);
+    }
+    if (status != NO_ERROR) return result;
+    for (auto* adapter = adapters; adapter; adapter = adapter->Next) {
+        if (adapter->OperStatus != IfOperStatusUp) continue;
+        const unsigned int ipv6_index = adapter->Ipv6IfIndex;
+        for (auto* unicast = adapter->FirstUnicastAddress; unicast; unicast = unicast->Next) {
+            const auto* address = unicast->Address.lpSockaddr;
+            if (!address || address->sa_family != AF_INET) continue;
+            const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(address);
+            const asio::ip::address_v4 local(ntohl(ipv4->sin_addr.s_addr));
+            if (!local.is_unspecified() && !local.is_loopback()) result.push_back({local, ipv6_index});
+        }
+        if (ipv6_index != 0) result.push_back({asio::ip::address_v4{}, ipv6_index});
+    }
+#else
+    ifaddrs* raw_addresses = nullptr;
+    if (getifaddrs(&raw_addresses) != 0) return result;
+    std::unique_ptr<ifaddrs, decltype(&freeifaddrs)> addresses(raw_addresses, freeifaddrs);
+    for (auto* item = addresses.get(); item; item = item->ifa_next) {
+        if (!item->ifa_addr || (item->ifa_flags & IFF_UP) == 0 || (item->ifa_flags & IFF_MULTICAST) == 0) continue;
+        if (item->ifa_addr->sa_family == AF_INET) {
+            const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(item->ifa_addr);
+            const asio::ip::address_v4 local(ntohl(ipv4->sin_addr.s_addr));
+            if (!local.is_unspecified() && !local.is_loopback()) {
+                result.push_back({local, if_nametoindex(item->ifa_name)});
+            }
+        } else if (item->ifa_addr->sa_family == AF_INET6) {
+            const unsigned int index = if_nametoindex(item->ifa_name);
+            if (index != 0) result.push_back({asio::ip::address_v4{}, index});
+        }
+    }
+#endif
+    return result;
+}
+
 constexpr auto multicast_address = "239.255.42.99";
+constexpr auto multicast_address_v6 = "ff12::4242";
 constexpr unsigned short multicast_port = 39242;
 constexpr std::int64_t heartbeat_interval_seconds = 5;
 constexpr std::int64_t offline_after_seconds = 20;
@@ -111,6 +182,14 @@ constexpr std::int64_t offline_after_seconds = 20;
 
 } // namespace
 
+struct FriendsService::MulticastLink final {
+    explicit MulticastLink(asio::io_context& io) : socket(io) {}
+    asio::ip::udp::socket socket;
+    asio::ip::udp::endpoint group;
+    asio::ip::udp::endpoint sender;
+    std::array<char, 8192> receive_buffer{};
+};
+
 FriendsService::FriendsService(settings::PreferencesService& preferences, config::Store& store)
     : preferences_(preferences), store_(store)
 {
@@ -121,38 +200,85 @@ FriendsService::~FriendsService()
     io_.stop();
     if (worker_.joinable()) worker_.join();
     asio::error_code ignored;
-    socket_.close(ignored);
+    for (const auto& link : links_) link->socket.close(ignored);
 }
 
 std::expected<void, std::string> FriendsService::start()
 {
     if (started_.exchange(true)) return {};
     asio::error_code error;
-    const auto address = asio::ip::make_address_v4(multicast_address, error);
-    if (error) return std::unexpected(error.message());
-    const asio::ip::udp::endpoint group(address, multicast_port);
-    socket_.open(asio::ip::udp::v4(), error);
-    if (error) return std::unexpected(error.message());
-    socket_.set_option(asio::socket_base::reuse_address(true), error);
-    if (error) return std::unexpected(error.message());
-    socket_.bind(asio::ip::udp::endpoint(asio::ip::udp::v4(), multicast_port), error);
-    if (error) return std::unexpected(error.message());
-    socket_.set_option(asio::ip::multicast::enable_loopback(true), error);
-    if (error) return std::unexpected(error.message());
-    socket_.set_option(asio::ip::multicast::join_group(address), error);
-    if (error) return std::unexpected(error.message());
-    receive();
+    const auto group_v4 = asio::ip::make_address_v4(multicast_address, error);
+    if (error) {
+        started_ = false;
+        return std::unexpected(error.message());
+    }
+    auto group_v6 = asio::ip::make_address_v6(multicast_address_v6, error);
+    if (error) {
+        started_ = false;
+        return std::unexpected(error.message());
+    }
+
+    std::unordered_set<std::string> configured_links;
+    std::string last_error;
+    for (const auto& interface : network_interfaces()) {
+        if (!interface.ipv4.is_unspecified()) {
+            const std::string key = "4:" + interface.ipv4.to_string();
+            if (configured_links.insert(key).second) {
+                auto link = std::make_shared<MulticastLink>(io_);
+                link->group = asio::ip::udp::endpoint(group_v4, multicast_port);
+                link->socket.open(asio::ip::udp::v4(), error);
+                if (!error) link->socket.set_option(asio::socket_base::reuse_address(true), error);
+                if (!error) link->socket.bind(asio::ip::udp::endpoint(asio::ip::udp::v4(), multicast_port), error);
+                if (!error) link->socket.set_option(asio::ip::multicast::enable_loopback(true), error);
+                if (!error) link->socket.set_option(asio::ip::multicast::outbound_interface(interface.ipv4), error);
+                if (!error) link->socket.set_option(asio::ip::multicast::join_group(group_v4, interface.ipv4), error);
+                if (!error) {
+                    links_.push_back(std::move(link));
+                } else {
+                    last_error = error.message();
+                    link->socket.close();
+                }
+            }
+        }
+        if (interface.ipv6_index != 0) {
+            const std::string key = "6:" + std::to_string(interface.ipv6_index);
+            if (configured_links.insert(key).second) {
+                auto link = std::make_shared<MulticastLink>(io_);
+                auto scoped_group = group_v6;
+                scoped_group.scope_id(interface.ipv6_index);
+                link->group = asio::ip::udp::endpoint(scoped_group, multicast_port);
+                link->socket.open(asio::ip::udp::v6(), error);
+                if (!error) link->socket.set_option(asio::socket_base::reuse_address(true), error);
+                if (!error) link->socket.set_option(asio::ip::v6_only(true), error);
+                if (!error) link->socket.bind(asio::ip::udp::endpoint(asio::ip::udp::v6(), multicast_port), error);
+                if (!error) link->socket.set_option(asio::ip::multicast::enable_loopback(true), error);
+                if (!error) link->socket.set_option(asio::ip::multicast::outbound_interface(interface.ipv6_index), error);
+                if (!error) link->socket.set_option(asio::ip::multicast::join_group(group_v6, interface.ipv6_index), error);
+                if (!error) {
+                    links_.push_back(std::move(link));
+                } else {
+                    last_error = error.message();
+                    link->socket.close();
+                }
+            }
+        }
+    }
+    if (links_.empty()) {
+        started_ = false;
+        return std::unexpected(last_error.empty() ? "没有可用的多播网络接口" : last_error);
+    }
+    for (const auto& link : links_) receive(link);
     broadcast();
     worker_ = std::thread([this] { io_.run(); });
     return {};
 }
 
-void FriendsService::receive()
+void FriendsService::receive(const std::shared_ptr<MulticastLink>& link)
 {
-    socket_.async_receive_from(asio::buffer(receive_buffer_), sender_endpoint_,
-        [this](const asio::error_code& error, std::size_t bytes) {
-            if (!error) (void)process_datagram(std::string_view(receive_buffer_.data(), bytes));
-            if (socket_.is_open()) receive();
+    link->socket.async_receive_from(asio::buffer(link->receive_buffer), link->sender,
+        [this, link](const asio::error_code& error, std::size_t bytes) {
+            if (!error) (void)process_datagram(std::string_view(link->receive_buffer.data(), bytes));
+            if (link->socket.is_open()) receive(link);
         });
 }
 
@@ -191,9 +317,10 @@ void FriendsService::broadcast()
                 packet.insert(QStringLiteral("payload"), payload);
                 packet.insert(QStringLiteral("signature"), QString::fromLatin1(signature->toBase64()));
                 auto bytes = std::make_shared<QByteArray>(QJsonDocument(packet).toJson(QJsonDocument::Compact));
-                auto endpoint = asio::ip::udp::endpoint(asio::ip::make_address_v4(multicast_address), multicast_port);
-                socket_.async_send_to(asio::buffer(bytes->constData(), static_cast<std::size_t>(bytes->size())), endpoint,
-                    [bytes](const asio::error_code&, std::size_t) {});
+                for (const auto& link : links_) {
+                    link->socket.async_send_to(asio::buffer(bytes->constData(), static_cast<std::size_t>(bytes->size())), link->group,
+                        [bytes](const asio::error_code&, std::size_t) {});
+                }
             }
         }
     }
@@ -231,6 +358,11 @@ std::expected<void, std::string> FriendsService::process_datagram(std::string_vi
     const auto now = unix_seconds();
     const auto timestamp = payload.value(QStringLiteral("timestamp")).toInteger();
     if (timestamp <= 0 || std::abs(now - timestamp) > offline_after_seconds) return std::unexpected("心跳已过期");
+    {
+        std::lock_guard lock(operations_mutex_);
+        if (const auto previous = last_received_signatures_.find(id);
+            previous != last_received_signatures_.end() && previous->second == signature) return {};
+    }
     const std::int64_t online_since = found->last_seen_at && now - *found->last_seen_at <= offline_after_seconds && found->online_since
         ? *found->online_since : now;
     if (auto result = store_.confirm_friend(id, now); !result) return std::unexpected(result.error().message);
@@ -242,6 +374,7 @@ std::expected<void, std::string> FriendsService::process_datagram(std::string_vi
     }
     {
         std::lock_guard lock(operations_mutex_);
+        last_received_signatures_[id] = signature;
         operations_[id] = std::move(operations);
     }
     return {};
@@ -296,6 +429,7 @@ std::expected<void, std::string> FriendsService::remove_friend(std::string_view 
     const auto result = store_.remove_friend(id);
     if (!result) return std::unexpected(result.error().message);
     std::lock_guard lock(operations_mutex_);
+    last_received_signatures_.erase(std::string(id));
     operations_.erase(std::string(id));
     return {};
 }
