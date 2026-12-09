@@ -27,7 +27,8 @@ using KeyContextPtr = std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)
 
 constexpr auto multicast_address = "239.255.42.99";
 constexpr unsigned short multicast_port = 39242;
-constexpr std::int64_t offline_after_seconds = 60;
+constexpr std::int64_t heartbeat_interval_seconds = 5;
+constexpr std::int64_t offline_after_seconds = 20;
 
 [[nodiscard]] std::int64_t unix_seconds()
 {
@@ -201,7 +202,7 @@ void FriendsService::broadcast()
 
 void FriendsService::schedule_broadcast()
 {
-    timer_.expires_after(std::chrono::seconds(10));
+    timer_.expires_after(std::chrono::seconds(heartbeat_interval_seconds));
     timer_.async_wait([this](const asio::error_code& error) {
         if (!error) broadcast();
     });
