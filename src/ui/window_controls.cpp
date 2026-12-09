@@ -23,7 +23,7 @@ public:
     explicit WindowControlButton(ControlIcon icon, QWidget* parent = nullptr)
         : QPushButton(parent), icon_(icon)
     {
-        setFixedSize(44, 36);
+        setFixedSize(33, 27);
         setFocusPolicy(Qt::NoFocus);
     }
 
@@ -48,6 +48,9 @@ protected:
         painter.setBrush(Qt::NoBrush);
 
         const QPointF center = rect().center();
+        painter.translate(center);
+        painter.scale(0.75, 0.75);
+        painter.translate(-center);
         switch (icon_) {
         case ControlIcon::Minimize:
             painter.drawLine(center + QPointF(-5.5, 3.5), center + QPointF(5.5, 3.5));
@@ -77,7 +80,7 @@ WindowControls::WindowControls(QMainWindow& window, QWidget* parent)
 {
     setObjectName(QStringLiteral("windowControls"));
     setAttribute(Qt::WA_StyledBackground);
-    setFixedSize(132, 36);
+    setFixedSize(99, 27);
 
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -110,8 +113,8 @@ void WindowControls::set_theme(const QColor& background, const QColor& foregroun
     const QColor surface = foreground.lightness() < 128
         ? QColor(QStringLiteral("#F8F8F8")) : QColor(QStringLiteral("#202020"));
     setStyleSheet(QStringLiteral(R"(
-        QFrame#windowControls { background-color: %1; border: 1px solid %2; border-radius: 9px; }
-        QPushButton { color: %3; background: transparent; border: none; border-radius: 7px; }
+        QFrame#windowControls { background-color: %1; border: 1px solid %2; border-radius: 7px; }
+        QPushButton { color: %3; background: transparent; border: none; border-radius: 5px; }
         QPushButton:hover { background-color: %4; }
         QPushButton#windowCloseButton:hover { color: white; background-color: #C42B1C; }
     )").arg(rgba(surface, 220), rgba(foreground, 36), foreground.name(), rgba(background, 55)));

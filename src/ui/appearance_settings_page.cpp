@@ -313,7 +313,7 @@ void AppearanceSettingsPage::apply_theme()
         QPushButton#gearButton:hover { background: %9; }
         QPushButton#gearButton:pressed { background: %10; }
         QPushButton#gearButton:focus { outline: none; }
-        QPushButton#categoryTab { background: transparent; color: %1; border: 1px solid transparent; border-radius: 6px; text-align: left; padding: 0 12px; font-size: 15px; }
+        QPushButton#categoryTab { background: transparent; color: %1; border: 1px solid transparent; border-radius: 6px; text-align: left; padding: 0 6px; font-size: 15px; }
         QPushButton#categoryTab:hover { background: %11; }
         QPushButton#categoryTab:checked { background: %12; color: %1; }
         QPushButton#categoryTab:focus { border: 2px solid %8; }

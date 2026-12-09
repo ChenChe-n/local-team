@@ -41,7 +41,7 @@ MainWindow::MainWindow(QString cache_path, QString version,
     content_surface_->setObjectName(QStringLiteral("contentSurface"));
     settings_button_ = new FloatingGearButton(root);
     settings_button_->setObjectName(QStringLiteral("gearButton"));
-    settings_button_->setFixedSize(48, 48);
+    settings_button_->setFixedSize(36, 36);
     settings_button_->setCheckable(true);
     settings_button_->setToolTip(QStringLiteral("设置"));
     settings_button_->setAccessibleName(QStringLiteral("设置"));

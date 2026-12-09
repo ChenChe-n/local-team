@@ -61,7 +61,7 @@ void apply_category_style(QPushButton* button, const QColor& text, const QColor&
 {
     button->setStyleSheet(QStringLiteral(R"(
         QPushButton { background: transparent; color: %1; border: 1px solid transparent;
-            border-radius: 6px; text-align: left; padding: 0 12px; }
+            border-radius: 6px; text-align: left; padding: 0 6px; }
         QPushButton:hover { background-color: %2; }
         QPushButton:checked { background-color: %3; color: %1; border-color: %5; }
         QPushButton:focus { border: 2px solid %4; }
@@ -109,7 +109,7 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     navigation_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     navigation_scroll->setWidget(navigation);
     auto* navigation_layout = new QVBoxLayout(navigation);
-    navigation_layout->setContentsMargins(0, 0, 0, 0);
+    navigation_layout->setContentsMargins(0, 0, 8, 0);
     navigation_layout->setSpacing(4);
 
     auto* category_group = new QButtonGroup(this);

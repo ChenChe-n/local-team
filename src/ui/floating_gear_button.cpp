@@ -33,6 +33,7 @@ void FloatingGearButton::paintEvent(QPaintEvent*)
 
     painter.save();
     painter.translate(rect().center());
+    painter.scale(0.75, 0.75);
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill.lightness() > 155 ? QColor(QStringLiteral("#202020")) : QColor(Qt::white));
     for (int tooth = 0; tooth < 8; ++tooth) {
