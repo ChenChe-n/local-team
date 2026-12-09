@@ -4,6 +4,8 @@
 #include <QFrame>
 #include <QPushButton>
 
+#include "../network/friends_service.hpp"
+
 #include <array>
 #include <QString>
 
@@ -16,7 +18,7 @@ class FloatingGearButton;
 
 class SettingsPanel final : public QFrame {
 public:
-    SettingsPanel(settings::PreferencesService& preferences, BackgroundCanvas& background_canvas,
+    SettingsPanel(settings::PreferencesService& preferences, network::FriendsService& friends, BackgroundCanvas& background_canvas,
         FloatingGearButton& settings_button, QWidget* root, QString profile_directory, QString cache_path,
         QString version, QWidget* parent = nullptr);
 

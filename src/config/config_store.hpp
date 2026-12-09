@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -8,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 struct sqlite3;
 
@@ -20,6 +22,16 @@ struct StorageError final {
 };
 
 using Status = std::expected<void, StorageError>;
+
+struct FriendRecord final {
+    std::string id;
+    std::string public_key_base64;
+    std::string nickname;
+    std::int64_t added_at{};
+    std::optional<std::int64_t> confirmed_at;
+    std::optional<std::int64_t> last_seen_at;
+    std::optional<std::int64_t> online_since;
+};
 
 class Store;
 
@@ -88,6 +100,22 @@ public:
     /// @brief 删除配置值。
     /// @return 删除时返回 true；键不存在时返回 false。
     [[nodiscard]] std::expected<bool, StorageError> erase(std::string_view key);
+
+    /// @brief 新增好友凭证。
+    [[nodiscard]] Status add_friend(const FriendRecord& friend_record);
+
+    /// @brief 获取全部好友。
+    [[nodiscard]] std::expected<std::vector<FriendRecord>, StorageError> list_friends() const;
+
+    /// @brief 删除好友。
+    [[nodiscard]] Status remove_friend(std::string_view id);
+
+    /// @brief 标记好友密钥交换已确认。
+    [[nodiscard]] Status confirm_friend(std::string_view id, std::int64_t confirmed_at);
+
+    /// @brief 更新好友在线时间和昵称。
+    [[nodiscard]] Status touch_friend(std::string_view id, std::string_view nickname,
+        std::int64_t last_seen_at, std::int64_t online_since);
 
     /// @brief 开始写事务；事务存活期间该连接的其他操作会等待。
     /// @pre Store 必须比返回的 Transaction 活得更久。

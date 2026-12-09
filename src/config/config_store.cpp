@@ -247,10 +247,22 @@ Status Store::initialize()
     if (auto result = execute(database_, "PRAGMA synchronous = FULL"); !result) {
         return result;
     }
+    if (auto result = execute(database_,
+            "CREATE TABLE IF NOT EXISTS settings ("
+            "key TEXT PRIMARY KEY NOT NULL CHECK(length(key) > 0), "
+            "value TEXT NOT NULL"
+            ") WITHOUT ROWID"); !result) {
+        return result;
+    }
     return execute(database_,
-        "CREATE TABLE IF NOT EXISTS settings ("
-        "key TEXT PRIMARY KEY NOT NULL CHECK(length(key) > 0), "
-        "value TEXT NOT NULL"
+        "CREATE TABLE IF NOT EXISTS friends ("
+        "id TEXT PRIMARY KEY NOT NULL, "
+        "public_key TEXT NOT NULL, "
+        "nickname TEXT NOT NULL DEFAULT '', "
+        "added_at INTEGER NOT NULL, "
+        "confirmed_at INTEGER, "
+        "last_seen_at INTEGER, "
+        "online_since INTEGER"
         ") WITHOUT ROWID");
 }
 
@@ -270,6 +282,107 @@ std::expected<bool, StorageError> Store::erase(std::string_view key)
 {
     std::lock_guard lock(mutex_);
     return erase_unlocked(key);
+}
+
+Status Store::add_friend(const FriendRecord& friend_record)
+{
+    std::lock_guard lock(mutex_);
+    auto statement = prepare(database_,
+        "INSERT INTO friends(id, public_key, nickname, added_at) VALUES(?1, ?2, ?3, ?4)");
+    if (!statement) return std::unexpected(statement.error());
+    if (auto result = bind_text(database_, statement->get(), 1, friend_record.id); !result) return result;
+    if (auto result = bind_text(database_, statement->get(), 2, friend_record.public_key_base64); !result) return result;
+    if (auto result = bind_text(database_, statement->get(), 3, friend_record.nickname); !result) return result;
+    if (sqlite3_bind_int64(statement->get(), 4, friend_record.added_at) != SQLITE_OK) {
+        return std::unexpected(make_error(database_, sqlite3_errcode(database_), "bind friend timestamp"));
+    }
+    const int result = sqlite3_step(statement->get());
+    if (result != SQLITE_DONE) return std::unexpected(make_error(database_, result, "add friend"));
+    return {};
+}
+
+std::expected<std::vector<FriendRecord>, StorageError> Store::list_friends() const
+{
+    std::lock_guard lock(mutex_);
+    auto statement = prepare(database_,
+        "SELECT id, public_key, nickname, added_at, confirmed_at, last_seen_at, online_since "
+        "FROM friends ORDER BY added_at, id");
+    if (!statement) return std::unexpected(statement.error());
+
+    std::vector<FriendRecord> friends;
+    for (;;) {
+        const int result = sqlite3_step(statement->get());
+        if (result == SQLITE_DONE) break;
+        if (result != SQLITE_ROW) return std::unexpected(make_error(database_, result, "list friends"));
+
+        const auto read_text = [this, &statement](int column) {
+            const auto* text = sqlite3_column_text(statement->get(), column);
+            const int size = sqlite3_column_bytes(statement->get(), column);
+            return text != nullptr && size > 0
+                ? std::string(reinterpret_cast<const char*>(text), static_cast<std::size_t>(size))
+                : std::string{};
+        };
+        FriendRecord friend_record;
+        friend_record.id = read_text(0);
+        friend_record.public_key_base64 = read_text(1);
+        friend_record.nickname = read_text(2);
+        friend_record.added_at = sqlite3_column_int64(statement->get(), 3);
+        if (sqlite3_column_type(statement->get(), 4) != SQLITE_NULL) {
+            friend_record.confirmed_at = sqlite3_column_int64(statement->get(), 4);
+        }
+        if (sqlite3_column_type(statement->get(), 5) != SQLITE_NULL) {
+            friend_record.last_seen_at = sqlite3_column_int64(statement->get(), 5);
+        }
+        if (sqlite3_column_type(statement->get(), 6) != SQLITE_NULL) {
+            friend_record.online_since = sqlite3_column_int64(statement->get(), 6);
+        }
+        friends.push_back(std::move(friend_record));
+    }
+    return friends;
+}
+
+Status Store::remove_friend(std::string_view id)
+{
+    std::lock_guard lock(mutex_);
+    auto statement = prepare(database_, "DELETE FROM friends WHERE id = ?1");
+    if (!statement) return std::unexpected(statement.error());
+    if (auto result = bind_text(database_, statement->get(), 1, id); !result) return result;
+    const int result = sqlite3_step(statement->get());
+    if (result != SQLITE_DONE) return std::unexpected(make_error(database_, result, "remove friend"));
+    return {};
+}
+
+Status Store::confirm_friend(std::string_view id, std::int64_t confirmed_at)
+{
+    std::lock_guard lock(mutex_);
+    auto statement = prepare(database_, "UPDATE friends SET confirmed_at = COALESCE(confirmed_at, ?1) WHERE id = ?2");
+    if (!statement) return std::unexpected(statement.error());
+    if (sqlite3_bind_int64(statement->get(), 1, confirmed_at) != SQLITE_OK) {
+        return std::unexpected(make_error(database_, sqlite3_errcode(database_), "bind friend confirmation time"));
+    }
+    if (auto result = bind_text(database_, statement->get(), 2, id); !result) return result;
+    const int result = sqlite3_step(statement->get());
+    if (result != SQLITE_DONE) return std::unexpected(make_error(database_, result, "confirm friend"));
+    return {};
+}
+
+Status Store::touch_friend(std::string_view id, std::string_view nickname,
+    std::int64_t last_seen_at, std::int64_t online_since)
+{
+    std::lock_guard lock(mutex_);
+    auto statement = prepare(database_,
+        "UPDATE friends SET nickname = CASE WHEN ?1 = '' THEN nickname ELSE ?1 END, "
+        "last_seen_at = ?2, online_since = ?3 WHERE id = ?4");
+    if (!statement) return std::unexpected(statement.error());
+    if (auto result = bind_text(database_, statement->get(), 1, nickname); !result) return result;
+    if (sqlite3_bind_int64(statement->get(), 2, last_seen_at) != SQLITE_OK ||
+        sqlite3_bind_int64(statement->get(), 3, online_since) != SQLITE_OK) {
+        return std::unexpected(make_error(database_, sqlite3_errcode(database_), "bind friend presence"));
+    }
+    if (auto result = bind_text(database_, statement->get(), 4, id); !result) return result;
+    const int result = sqlite3_step(statement->get());
+    if (result != SQLITE_DONE) return std::unexpected(make_error(database_, result, "update friend presence"));
+    return {};
 }
 
 std::expected<Transaction, StorageError> Store::begin_transaction()

@@ -11,6 +11,7 @@ class QByteArray;
 class QEvent;
 
 namespace local_team::settings { class PreferencesService; }
+namespace local_team::network { class FriendsService; }
 namespace local_team::ui {
 class BackgroundCanvas;
 class FloatingGearButton;
@@ -21,7 +22,7 @@ class WindowControls;
 class MainWindow final : public QMainWindow {
 public:
     explicit MainWindow(QString profile_directory, QString cache_path, QString version,
-        settings::PreferencesService& preferences, QWidget* parent = nullptr);
+        settings::PreferencesService& preferences, network::FriendsService& friends, QWidget* parent = nullptr);
     /// @brief Applies the active theme to the floating window controls.
     void set_window_controls_theme(const QColor& accent, const QColor& foreground);
 

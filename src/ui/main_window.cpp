@@ -4,6 +4,7 @@
 #include "floating_gear_button.hpp"
 #include "settings_panel.hpp"
 #include "window_controls.hpp"
+#include "../network/friends_service.hpp"
 
 #include <QEvent>
 #include <QFrame>
@@ -22,7 +23,7 @@
 namespace local_team::ui {
 
 MainWindow::MainWindow(QString profile_directory, QString cache_path, QString version,
-    settings::PreferencesService& preferences, QWidget* parent)
+    settings::PreferencesService& preferences, network::FriendsService& friends, QWidget* parent)
     : QMainWindow(parent)
 {
 #ifdef Q_OS_WIN
@@ -48,9 +49,10 @@ MainWindow::MainWindow(QString profile_directory, QString cache_path, QString ve
 #ifdef Q_OS_WIN
     window_controls_ = new WindowControls(*this, root);
 #endif
-    settings_panel_ = new SettingsPanel(preferences, *background_canvas_,
+    settings_panel_ = new SettingsPanel(preferences, friends, *background_canvas_,
         *settings_button_, root, std::move(profile_directory), std::move(cache_path), std::move(version), root);
     settings_panel_->hide();
+    (void)friends.start();
 
     setCentralWidget(root);
     connect(settings_button_, &QPushButton::toggled,

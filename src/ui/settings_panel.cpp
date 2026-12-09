@@ -4,6 +4,7 @@
 #include "appearance_settings_page.hpp"
 #include "background_canvas.hpp"
 #include "floating_gear_button.hpp"
+#include "friends_settings_page.hpp"
 #include "../settings/preferences_service.hpp"
 
 #include <QButtonGroup>
@@ -71,7 +72,7 @@ void apply_category_style(QPushButton* button, const QColor& text, const QColor&
 
 } // namespace
 
-SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
+SettingsPanel::SettingsPanel(settings::PreferencesService& preferences, network::FriendsService& friends,
     BackgroundCanvas& background_canvas, FloatingGearButton& settings_button,
     QWidget* root, QString profile_directory, QString cache_path, QString version, QWidget* parent)
     : QFrame(parent)
@@ -117,6 +118,8 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
     category_group->setExclusive(true);
     auto* settings_pages = new QStackedWidget(this);
     auto* account_page = new AccountSettingsPage(preferences, profile_directory, settings_pages);
+    account_page->initialize();
+    auto* friends_page = new FriendsSettingsPage(friends, settings_pages);
     auto* appearance = new AppearanceSettingsPage(preferences, background_canvas,
         settings_button, *root, *this, profile_directory,
         [&](const QColor& text, const QColor& accent, const QColor& hover,
@@ -158,6 +161,8 @@ SettingsPanel::SettingsPanel(settings::PreferencesService& preferences,
             page_layout->addStretch();
         } else if (index == 1) {
             page = appearance->create_theme_page(settings_pages);
+        } else if (index == 5) {
+            page = friends_page;
         } else if (index == 8) {
             page = account_page;
         } else {

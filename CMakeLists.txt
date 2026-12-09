@@ -34,11 +34,13 @@ set(LOCAL_TEAM_SOURCES
     src/main.cpp
     src/config/config_store.cpp
     src/media/image_file.cpp
+    src/network/friends_service.cpp
     src/settings/preferences_service.cpp
     src/ui/account_settings_page.cpp
     src/ui/appearance_settings_page.cpp
     src/ui/background_canvas.cpp
     src/ui/floating_gear_button.cpp
+    src/ui/friends_settings_page.cpp
     src/ui/main_window.cpp
     src/ui/settings_panel.cpp
     src/ui/window_controls.cpp
