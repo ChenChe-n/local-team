@@ -4,9 +4,10 @@
 #include <QFrame>
 
 class QMainWindow;
-class QPushButton;
 
 namespace local_team::ui {
+
+class WindowControlButton;
 
 /// @brief Provides compact floating window controls for the frameless main window.
 class WindowControls final : public QFrame {
@@ -21,7 +22,7 @@ public:
 
 private:
     QMainWindow& window_;
-    QPushButton* maximize_button_{};
+    WindowControlButton* maximize_button_{};
 };
 
 } // namespace local_team::ui

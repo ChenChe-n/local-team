@@ -133,10 +133,11 @@ bool MainWindow::nativeEvent(const QByteArray& event_type, void* message, qintpt
 #ifdef Q_OS_WIN
     Q_UNUSED(event_type);
     const auto* native_message = static_cast<MSG*>(message);
-    if (native_message != nullptr && native_message->message == WM_NCHITTEST && !isMaximized()) {
+    if (native_message != nullptr && native_message->message == WM_NCHITTEST) {
         const HWND window = reinterpret_cast<HWND>(winId());
         RECT bounds{};
-        if (GetWindowRect(window, &bounds) != 0) {
+        RECT client{};
+        if (GetWindowRect(window, &bounds) != 0 && GetClientRect(window, &client) != 0) {
             const int x = GET_X_LPARAM(native_message->lParam);
             const int y = GET_Y_LPARAM(native_message->lParam);
             const int resize_x = qMax(6, GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER));
@@ -145,16 +146,42 @@ bool MainWindow::nativeEvent(const QByteArray& event_type, void* message, qintpt
             const bool right = x >= bounds.right - resize_x;
             const bool top = y < bounds.top + resize_y;
             const bool bottom = y >= bounds.bottom - resize_y;
-            if (top && left) *result = HTTOPLEFT;
-            else if (top && right) *result = HTTOPRIGHT;
-            else if (bottom && left) *result = HTBOTTOMLEFT;
-            else if (bottom && right) *result = HTBOTTOMRIGHT;
-            else if (left) *result = HTLEFT;
-            else if (right) *result = HTRIGHT;
-            else if (top) *result = HTTOP;
-            else if (bottom) *result = HTBOTTOM;
-            else return QMainWindow::nativeEvent(event_type, message, result);
-            return true;
+            LRESULT resize_hit = 0;
+
+            if (!isMaximized()) {
+                if (top && left) resize_hit = HTTOPLEFT;
+                else if (top && right) resize_hit = HTTOPRIGHT;
+                else if (bottom && left) resize_hit = HTBOTTOMLEFT;
+                else if (bottom && right) resize_hit = HTBOTTOMRIGHT;
+                else if (left) resize_hit = HTLEFT;
+                else if (right) resize_hit = HTRIGHT;
+                else if (top) resize_hit = HTTOP;
+                else if (bottom) resize_hit = HTBOTTOM;
+            }
+            if (resize_hit != 0) {
+                *result = resize_hit;
+                return true;
+            }
+
+            if (centralWidget() != nullptr) {
+                POINT client_origin{};
+                if (ClientToScreen(window, &client_origin) != 0) {
+                    const int client_width = client.right - client.left;
+                    const int client_height = client.bottom - client.top;
+                    if (client_width > 0 && client_height > 0) {
+                        const QPoint logical_point(
+                            (x - client_origin.x) * centralWidget()->width() / client_width,
+                            (y - client_origin.y) * centralWidget()->height() / client_height);
+                        const int drag_height = qRound(60.0 * centralWidget()->height() / client_height);
+                        const bool over_controls = window_controls_ != nullptr &&
+                            window_controls_->geometry().contains(logical_point);
+                        if (logical_point.y() >= 0 && logical_point.y() < drag_height && !over_controls) {
+                            *result = HTCAPTION;
+                            return true;
+                        }
+                    }
+                }
+            }
         }
     }
 #endif
