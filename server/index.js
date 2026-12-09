@@ -1,10 +1,10 @@
 const crypto = require('node:crypto');
-const fs = require('node:fs');
-const https = require('node:https');
+const http = require('node:http');
 const net = require('node:net');
 const { URL } = require('node:url');
 
-const PORT = Number(process.env.PORT || 8443);
+const PORT = Number(process.env.PORT || 8080);
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const HOST = process.env.HOST || '0.0.0.0';
 const HEARTBEAT_TIMEOUT_MS = 20_000;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -112,7 +112,9 @@ function readList(value, limit, label, mapper) {
 }
 
 function observedAddress(request) {
-  const address = normalizeIp(request.socket.remoteAddress || '');
+  const forwarded = TRUST_PROXY ? request.headers['x-forwarded-for'] : null;
+  const source = typeof forwarded === 'string' ? forwarded.split(',').at(-1).trim() : request.socket.remoteAddress;
+  const address = normalizeIp(source || '');
   return address && address !== '127.0.0.1' && address !== '::1' ? address : null;
 }
 
@@ -169,13 +171,13 @@ function handlePulse(request, response, accountId) {
 }
 
 async function route(request, response) {
-  if (request.method === 'GET' && new URL(request.url, 'https://localhost').pathname === '/healthz') {
+  if (request.method === 'GET' && new URL(request.url, 'http://localhost').pathname === '/healthz') {
     return json(response, 200, { ok: true });
   }
   if (request.method !== 'POST') return json(response, 405, { error: 'method not allowed' });
 
   try {
-    const url = new URL(request.url, 'https://localhost');
+    const url = new URL(request.url, 'http://localhost');
     const setMatch = /^\/api\/set\/([^/]+)$/.exec(url.pathname);
     const isPulse = url.pathname === '/api/pulse';
     if (!setMatch && !isPulse) return json(response, 404, { error: 'not found' });
@@ -195,13 +197,7 @@ async function route(request, response) {
   }
 }
 
-const certFile = process.env.TLS_CERT_FILE || '/run/certs/fullchain.pem';
-const keyFile = process.env.TLS_KEY_FILE || '/run/certs/privkey.pem';
-const server = https.createServer({
-  cert: fs.readFileSync(certFile),
-  key: fs.readFileSync(keyFile),
-  minVersion: 'TLSv1.2',
-}, (request, response) => { void route(request, response); });
+const server = http.createServer((request, response) => { void route(request, response); });
 
 setInterval(() => {
   const cutoff = Date.now() - HEARTBEAT_TIMEOUT_MS;
