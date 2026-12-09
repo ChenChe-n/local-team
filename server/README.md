@@ -1,11 +1,12 @@
 # 公共发现服务
 
-服务端使用 Node.js 提供纯 HTTP 接口，默认监听容器内的 `8080` 端口。账号、好友和 IP 数据只保存在内存中，服务重启或心跳超时后会清空。
+Compose 编排直接从 GitHub `main` 分支的 `server/` 目录获取 Dockerfile 和服务源码，不需要先克隆仓库。将本文件导入支持 Compose Git 构建上下文的部署界面即可构建并启动；也可在本地运行：
 
 ```powershell
-cd D:\local-team\server
-docker compose up --build -d
+docker compose -f server/compose.yaml up --build -d
 ```
+
+服务使用 Node.js 提供纯 HTTP 接口，监听容器内 `8080` 端口。账号、好友和 IP 数据只保存在内存中，服务重启或心跳超时后会清空。
 
 Compose 将服务仅绑定到宿主机 `127.0.0.1:8080`。请在宿主机的 Nginx、Caddy 或其他反向代理上配置域名和 TLS 证书，并将 HTTPS 请求转发到 `http://127.0.0.1:8080`。客户端的公共服务器地址仍填写 HTTPS，例如 `https://local-team.net`。
 

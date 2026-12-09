@@ -1,6 +1,6 @@
 services:
   discovery:
-    build: .
+    build: https://github.com/ChenChe-n/local-team.git#main:server
     restart: unless-stopped
     environment:
       PORT: 8080
